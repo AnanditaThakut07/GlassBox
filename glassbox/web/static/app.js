@@ -1,11 +1,12 @@
 import { lineChart, barChart } from "./charts.js";
 
 const $app = document.getElementById("app");
+const API = (window.GLASSBOX_API || "").replace(/\/$/, "");
 let CONFIG = null;
 
 // ------------------------------------------------------------------ helpers
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(API + path, {
     headers: { "Content-Type": "application/json" }, ...opts,
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
@@ -676,18 +677,39 @@ function apiPage() {
     ["GET", "/audit/verify", "Re-hash the entire ledger and check every link."],
     ["GET", "/audit/entries", "Recent ledger entries (?entry_type=TRACE|OUTCOME|LEARNING)."],
   ];
-  $app.innerHTML = `<h1>API</h1><p class="muted">Everything on this site is a thin client over a public JSON API. Interactive docs: <a href="/docs">/docs</a>.</p>
+  $app.innerHTML = `<h1>API</h1><p class="muted">Everything on this site is a thin client over a public JSON API. Interactive docs: <a href="${API}/docs">${esc(API || "")}/docs</a>.</p>
     <div class="card table-wrap"><table><thead><tr><th>Method</th><th>Path</th><th>What it does</th></tr></thead><tbody>${
       eps.map(([m, p, d]) => `<tr><td><span class="pill ${m === "GET" ? "info" : "good"}">${m}</span></td><td class="mono">${esc(p)}</td><td>${esc(d)}</td></tr>`).join("")}</tbody></table></div>
-    <div class="card"><h3>Try it</h3><pre class="mono narrative">curl -s -X POST ${esc(location.origin)}/applicants \\
+    <div class="card"><h3>Try it</h3><pre class="mono narrative">curl -s -X POST ${esc(API || location.origin)}/applicants \\
   -H 'Content-Type: application/json' \\
   -d '{"declared_monthly_income": 90000, "income_proof_provider": "salary_slip_upload",
        "verified_monthly_income": 150000, "bank_inflow": 65000}' | jq '.verdict, .narrative.text'</pre></div>`;
 }
 
 // ------------------------------------------------------------------ boot
+// Free hosting puts the engine to sleep when idle; wake it with a friendly screen instead of errors.
+async function waitForEngine() {
+  const started = Date.now();
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 8000);
+      const res = await fetch(`${API}/health`, { signal: ctl.signal });
+      clearTimeout(timer);
+      if (res.ok) return await res.json();
+    } catch { /* still asleep */ }
+    const secs = Math.round((Date.now() - started) / 1000);
+    if (secs > 150) throw new Error("The decision engine did not wake up. Please refresh in a minute.");
+    $app.innerHTML = `<div class="loading"><h2>Waking up the decision engine…</h2>
+      <p>The demo runs on free hosting, which sleeps when nobody is using it. This takes up to a minute.</p>
+      <p class="muted">${secs}s</p></div>`;
+    await new Promise(r => setTimeout(r, 3000));
+  }
+}
+
 (async () => {
-  try { CONFIG = await api("/health"); } catch { /* page still renders */ }
+  document.getElementById("docs-link").href = `${API}/docs`;
+  try { CONFIG = await waitForEngine(); } catch (e) { fail(e); return; }
   refreshChainPill();
   route();
 })();

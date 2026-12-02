@@ -1,0 +1,14 @@
+# Render Blueprint: the GlassBox engine + API (and it also serves the website itself).
+# New -> Blueprint -> pick this repository. The Docker build generates the synthetic world,
+# trains the model and seeds the audit ledger, so the first deploy takes a few minutes.
+services:
+  - type: web
+    name: glassbox-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: GLASSBOX_CORS_ORIGINS
+        value: "*"

@@ -13,8 +13,9 @@ and updates how much it trusts each source and how confident it should be next t
 
 Built for **SNH'26 · SNH-AI-05 · TrustChain AI: Self-Auditing AI Decision Engine**, on Indian retail loan underwriting.
 
-> **Live website:** a single container serves the site and the API. Run it locally with `make setup data train seed api`
-> and open <http://localhost:8000>, or deploy it with [docs/deploy.md](docs/deploy.md).
+> **Live website:** the engine + API run on Render (Docker) and the website is served by Vercel; the API also serves the
+> site itself. Run it locally with `make setup data train seed api` and open <http://localhost:8000>, or deploy it with
+> [docs/deploy.md](docs/deploy.md).
 > All data is synthetic: no real people, lenders, bureaus or valuers.
 
 ---
@@ -115,7 +116,7 @@ Python 3.11.
 make setup     # venv + pinned dependencies
 make data      # ~14.5k applications, ~100k provider records, hidden 6-month outcomes
 make train     # risk model + model card (artifacts/models/)
-make test      # 78 tests
+make test      # 81 tests
 make replay    # 18-month static-vs-learning replay -> docs/results.md (~5 min)
 make seed      # decision history, learned state and demo cases for the website (~40 s)
 make api       # website + API on http://localhost:8000 (OpenAPI docs at /docs)
@@ -169,7 +170,7 @@ glassbox/
   learning/     learning loop, 18-month replay, report
   narrator/     plain-English explanation + grounding guard
   api/          service, FastAPI app, applicant composer, website seeder
-  web/          the website (vanilla JS, no build step)
+  web/          the website (vanilla JS, no build step; vercel.json for static hosting)
 tests/          pytest, per module
 docs/           results, architecture, trace schema, demo script, deploy guide
 ```

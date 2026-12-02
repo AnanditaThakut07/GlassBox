@@ -24,7 +24,6 @@ import joblib
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
-import shap
 from sklearn.ensemble import IsolationForest
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
@@ -143,17 +142,13 @@ class RiskModel:
         return self.predict(pd.DataFrame([x])).iloc[0].to_dict()
 
     def explain(self, x: dict[str, float], top_k: int | None = None) -> list[dict[str, Any]]:
-        """Per-feature SHAP contributions (log-odds) for one case, largest first."""
+        """Per-feature TreeSHAP contributions (log-odds) for one case, largest first.
+
+        Uses LightGBM's built-in TreeSHAP (``pred_contrib``): exact Shapley values for the tree
+        ensemble, identical to ``shap.TreeExplainer``, without loading the shap package at serve time.
+        """
         X = pd.DataFrame([x])[FEATURES]
-        explainer = self.__dict__.get("_explainer")
-        if explainer is None:
-            explainer = shap.TreeExplainer(self.primary)
-            self.__dict__["_explainer"] = explainer
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", UserWarning)
-            sv = explainer.shap_values(X)
-        sv = np.asarray(sv[1] if isinstance(sv, list) else sv)
-        sv = sv[0, :, 1] if sv.ndim == 3 else sv[0]
+        sv = np.asarray(self.primary.predict(X, pred_contrib=True))[0, :-1]     # last column = expected value
         rows = [{"feature": f, "value": None if pd.isna(v) else round(float(v), 4),
                  "contribution": round(float(s), 4),
                  "direction": "INCREASES_RISK" if s > 0 else "DECREASES_RISK"}

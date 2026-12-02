@@ -61,7 +61,9 @@ class GlassBoxService:
         from glassbox.model.train import MODEL_PATH
         from glassbox.world.loader import load_applications, load_ground_truth, load_source_records
         path = Path(ledger_path or os.environ.get("GLASSBOX_LEDGER", DEFAULT_LEDGER))
-        svc = cls(RiskModel.load(MODEL_PATH), load_applications(), load_source_records(), load_ground_truth(),
+        apps = load_applications(split="live")          # serving needs only the live stream, not training history
+        ids = set(apps["application_id"])
+        svc = cls(RiskModel.load(MODEL_PATH), apps, load_source_records(ids=ids), load_ground_truth(ids=ids),
                   AuditLedger(path))
         svc.state_path = path.parent / "learning_state.joblib"
         if load_state and svc.state_path.exists():

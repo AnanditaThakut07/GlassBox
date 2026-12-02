@@ -9,7 +9,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Optional
 
+import os
+
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -68,6 +71,11 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
             raise HTTPException(404, str(e.args[0]))
         except ValueError as e:
             raise HTTPException(422, str(e))
+
+    # the website may be hosted separately (e.g. Vercel) and call this API cross-origin
+    origins = [o.strip() for o in os.environ.get("GLASSBOX_CORS_ORIGINS", "*").split(",") if o.strip()]
+    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"],
+                       allow_headers=["Content-Type"], allow_credentials=False)
 
     @app.middleware("http")
     async def revalidate_site(request, call_next):
