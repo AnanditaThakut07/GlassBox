@@ -1,0 +1,183 @@
+# ---------------------------------------------------------------------------
+# GlassBox synthetic lending world — HIDDEN ground-truth configuration.
+#
+# This file describes how the simulated world *really* behaves: how often each
+# data provider lies, goes stale or fails, and how borrowers really default.
+# The decision engine must NEVER read this file. It is only used by the
+# generator and by evaluation code, so we can prove that the engine discovers
+# these hidden properties on its own (e.g. source-trust convergence).
+# ---------------------------------------------------------------------------
+
+seed: 42
+
+calendar:
+  history_start: "2022-01"      # historical book used to train the initial model
+  history_months: 24
+  history_apps_per_month: 340
+  live_start: "2024-01"         # live stream the engine decides on, cohort by cohort
+  live_months: 18
+  live_apps_per_month: 350
+
+population:
+  home_loan_share: 0.30
+  employment_mix: {SALARIED: 0.58, SELF_EMPLOYED: 0.24, GIG: 0.18}
+  city_tier_mix: {1: 0.45, 2: 0.35, 3: 0.20}
+  median_monthly_income:         # INR
+    SALARIED: 62000
+    SELF_EMPLOYED: 78000
+    GIG: 29000
+  income_sigma: {SALARIED: 0.45, SELF_EMPLOYED: 0.65, GIG: 0.40}
+  identity_fraud_rate: 0.012
+  hidden_unemployment_rate: 0.03 # salaried applicants who already lost their job
+  income_inflation_rate: {SALARIED: 0.10, SELF_EMPLOYED: 0.22, GIG: 0.26}
+  income_inflation_factor: [1.25, 2.2]
+  emi_understatement_rate: 0.12
+
+# True 12-month default process (logit scale). Engine never sees these weights.
+default_model:
+  intercept: -3.05
+  bureau_score_per_60_below_650: 1.0
+  foir_coef: 3.2                 # applied to (FOIR - 0.45)
+  dpd_coef: 0.45
+  bounce_coef: 0.30
+  enquiry_coef: 0.08
+  employment: {SALARIED: 0.0, SELF_EMPLOYED: 0.30, GIG: 0.55}
+  ltv_coef: 2.0                  # home loans, applied to (LTV - 0.75)
+  identity_fraud: 3.8
+  hidden_unemployment: 1.6
+
+# Regime shifts in the live stream — the static engine cannot adapt to these,
+# the learning engine should.
+regime_shifts:
+  gig_economy_shock:             # gig borrowers start defaulting more
+    from_live_month: 9
+    logit_shift: 0.85
+  forged_slip_ring:              # a forged salary-slip ring targets one upload channel
+    from_live_month: 6
+    provider: salary_slip_upload
+    forge_rate_among_inflators: 0.85
+  valuer_east_inflation:         # one valuation vendor starts inflating
+    from_live_month: 5
+    provider: valuer_east
+    inflate_rate: 0.45
+
+providers:
+  # ---------------- application form (self-declared by applicant) -------------
+  application_form:
+    source: application_form
+    lag_days: [0, 0]
+    missing_rate: 0.0
+  # ---------------- credit bureau ---------------------------------------------
+  bureau_alpha:
+    source: credit_bureau
+    share: 0.6
+    lag_days: [1, 45]
+    stale_rate: 0.05              # report older than 90 days, misses recent trouble
+    score_noise: 10
+    thin_file_rate: 0.05
+  bureau_beta:
+    source: credit_bureau
+    share: 0.4
+    lag_days: [1, 60]
+    stale_rate: 0.22
+    score_noise: 14
+    thin_file_rate: 0.05
+  # ---------------- bank statement via account aggregator ----------------------
+  aa_gateway_1:
+    source: bank_statement
+    share: 0.65
+    lag_days: [0, 7]
+    missing_rate: 0.08
+    missing_rate_if_inflating: 0.35   # liars avoid sharing statements (MNAR)
+    income_noise: {SALARIED: 0.06, SELF_EMPLOYED: 0.22, GIG: 0.18}
+  aa_gateway_2:
+    source: bank_statement
+    share: 0.35
+    lag_days: [0, 10]
+    missing_rate: 0.12
+    missing_rate_if_inflating: 0.35
+    income_noise: {SALARIED: 0.08, SELF_EMPLOYED: 0.25, GIG: 0.20}
+  # ---------------- income proof ----------------------------------------------
+  payroll_api:
+    source: income_proof
+    applies_to: [SALARIED]
+    share: 0.45
+    lag_days: [0, 3]
+    missing_rate: 0.05
+    noise: 0.02
+    forge_rate_among_inflators: 0.0
+  salary_slip_upload:
+    source: income_proof
+    applies_to: [SALARIED, GIG]
+    share: 0.55
+    lag_days: [0, 20]
+    missing_rate: 0.08
+    noise: 0.05
+    forge_rate_among_inflators: 0.15
+  itr_parser:
+    source: income_proof
+    applies_to: [SELF_EMPLOYED]
+    share: 1.0
+    lag_days: [30, 300]           # ITRs are annual, so often old
+    missing_rate: 0.10
+    noise: 0.15
+    forge_rate_among_inflators: 0.05
+  # ---------------- employment verification -----------------------------------
+  hr_verify_api:
+    source: employer_verification
+    applies_to: [SALARIED]
+    share: 0.6
+    lag_days: [0, 5]
+    missing_rate: 0.06
+    false_confirm_rate: 0.02      # says "employed" when the person is not
+  manual_call:
+    source: employer_verification
+    applies_to: [SALARIED]
+    share: 0.4
+    lag_days: [1, 12]
+    missing_rate: 0.10
+    false_confirm_rate: 0.30
+  gig_platform_api:
+    source: employer_verification
+    applies_to: [GIG]
+    share: 1.0
+    lag_days: [0, 5]
+    missing_rate: 0.25
+    false_confirm_rate: 0.05
+  # ---------------- KYC ---------------------------------------------------------
+  ekyc_service:
+    source: kyc
+    share: 0.7
+    lag_days: [0, 1]
+    missing_rate: 0.01
+    fraud_detection_rate: 0.80
+  video_kyc:
+    source: kyc
+    share: 0.3
+    lag_days: [0, 3]
+    missing_rate: 0.02
+    fraud_detection_rate: 0.96
+  # ---------------- property valuation (home loans only) -----------------------
+  valuer_north:
+    source: property_valuation
+    share: 0.35
+    lag_days: [2, 25]
+    missing_rate: 0.04
+    noise: 0.05
+    inflate_rate: 0.03
+  valuer_south:
+    source: property_valuation
+    share: 0.35
+    lag_days: [2, 25]
+    missing_rate: 0.04
+    noise: 0.06
+    inflate_rate: 0.04
+  valuer_east:
+    source: property_valuation
+    share: 0.30
+    lag_days: [2, 25]
+    missing_rate: 0.04
+    noise: 0.06
+    inflate_rate: 0.06
+
+valuation_inflation_factor: [1.18, 1.45]

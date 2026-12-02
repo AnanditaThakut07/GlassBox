@@ -10,6 +10,9 @@ setup:            ## create venv and install dependencies
 test:             ## run the test suite
 	$(PY) -m pytest
 
+data:             ## generate the synthetic multi-source lending world
+	$(PY) -m glassbox.world.generator
+
 clean:            ## remove generated data and artifacts
 	rm -rf data/generated artifacts/*
 	touch artifacts/.gitkeep
