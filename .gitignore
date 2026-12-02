@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets
+.env
+*.pem
+*.key
+
+# Generated data & artifacts (reproducible via make)
+data/generated/
+artifacts/*
+!artifacts/.gitkeep
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

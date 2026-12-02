@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "glassbox"
+version = "0.1.0"
+description = "Self-auditing AI decision engine: every decision ships with evidence, provenance, conflicts, policy checks, confidence and a hash-chained audit trail, and learns from post-decision outcomes."
+readme = "README.md"
+requires-python = ">=3.10,<3.14"
+
+[tool.setuptools.packages.find]
+include = ["glassbox*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

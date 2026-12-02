@@ -1,0 +1,15 @@
+PY ?= .venv/bin/python
+
+.PHONY: setup test data train replay api app clean
+
+setup:            ## create venv and install dependencies
+	python3.11 -m venv .venv
+	$(PY) -m pip install -U pip
+	$(PY) -m pip install -r requirements.txt -e .
+
+test:             ## run the test suite
+	$(PY) -m pytest
+
+clean:            ## remove generated data and artifacts
+	rm -rf data/generated artifacts/*
+	touch artifacts/.gitkeep
