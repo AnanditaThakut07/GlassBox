@@ -109,6 +109,36 @@ class LearningLoop:
                          "example_traces": n["examples"], "status": "PENDING_HUMAN_APPROVAL"})
         return recs
 
+    # ------------------------------------------------------------- persistence
+    def state(self) -> dict[str, Any]:
+        """Everything learned so far, so a restarted service carries on where it stopped."""
+        seg = self.segments
+        return {"registry": self.engine.registry.to_dict(), "confidence": self.confidence,
+                "segments": {"obs": {k: list(v) for k, v in seg.obs.items()}, "shifts": seg.shifts,
+                             "version": seg.version, "history": seg.history},
+                "examples": self.examples, "pending_audits": self.pending_audits,
+                "attributions": self.attributions,
+                "comparisons": [c.model_dump(mode="json") for c in self.comparisons],
+                "n_updates": self.n_updates}
+
+    def load_state(self, st: dict[str, Any]) -> None:
+        from glassbox.evidence.registry import SourceTrustRegistry
+        self.engine.registry = SourceTrustRegistry.from_dict(st["registry"])
+        self.confidence = st["confidence"]
+        seg = self.segments
+        for k, rows in st["segments"]["obs"].items():
+            seg.obs[k].extend(tuple(r) for r in rows)
+        seg.shifts, seg.version, seg.history = (st["segments"]["shifts"], st["segments"]["version"],
+                                                st["segments"]["history"])
+        self.examples, self.pending_audits = st["examples"], st["pending_audits"]
+        self.attributions = st["attributions"]
+        self.comparisons = [Comparison.model_validate(c) for c in st["comparisons"]]
+        self.n_updates = st["n_updates"]
+        if self.learn_confidence and self.confidence.is_trained:
+            self.engine.confidence_model = self.confidence
+        if self.learn_segments and seg.shifts:
+            self.engine.risk_overlay = seg
+
     # ------------------------------------------------------------- periodic
     def update(self, as_of: str) -> dict[str, Any]:
         self.n_updates += 1

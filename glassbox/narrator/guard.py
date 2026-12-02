@@ -21,7 +21,8 @@ from typing import Any
 
 from glassbox.trace.schema import DecisionTrace, Verdict
 
-NUM_RE = re.compile(r"(?<![A-Za-z_])(\d{1,3}(?:,\d{2,3})+|\d+)(\.\d+)?")
+# a number is a standalone token: not glued to letters/digits/ids on either side (e.g. "n625", "U014", "f7")
+NUM_RE = re.compile(r"(?<![A-Za-z0-9_.\-])(\d{1,3}(?:,\d{2,3})+|\d+)(\.\d+)?(?![A-Za-z0-9_])")
 RULE_RE = re.compile(r"\bP\d{3}(?:_[A-Z_]+)?\b")
 BANNED = ("guarantee", "risk-free", "risk free", "certain to repay", "will definitely", "100% safe", "cannot default")
 DEFINITIONAL = {60.0, 6.0}            # "60+ days past due within 6 months" — the target definition

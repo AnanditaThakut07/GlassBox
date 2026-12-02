@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -206,8 +207,16 @@ def run(data_dir: Path = OUT_DIR, months: int | None = None) -> dict[str, Any]:
     from glassbox.learning.report import write_report
     write_report(summary, metrics, terr, learning, true_rel, DOCS)
     summary["ledger"] = ledger.verify_chain()
+    export_bundle()
     print(json.dumps({k: summary[k] for k in ("headline", "ledger")}, indent=2, default=str))
     return summary
+
+
+def export_bundle(src: Path = REPLAY_DIR, dst: Path = DOCS / "replay") -> None:
+    """Copy the small replay results the website serves into docs/ (committed with the code)."""
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in ("summary.json", "cohort_metrics.csv", "trust_path_learning.csv", "true_reliability.csv"):
+        shutil.copyfile(src / name, dst / name)
 
 
 def summarize(df, metrics, terr, static, learning, world) -> dict[str, Any]:

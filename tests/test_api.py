@@ -78,6 +78,8 @@ def test_outcomes_learning_and_audit(client):
     assert c.post("/outcomes", json={"trace_id": tids[0]}).status_code == 422      # append-only
     upd = c.post("/learning/update", json={"as_of": "2025-12-31"}).json()
     assert upd["update_id"].startswith("U")
+    again = c.post("/learning/update", json={}).json()
+    assert again["update_id"] is None and "no new outcomes" in again["skipped"]
     m = c.get("/learning/metrics").json()["live"]
     assert m["outcomes_received"] == len(tids) and m["learning_updates"] == 1
     v = c.get("/audit/verify").json()
@@ -120,3 +122,59 @@ def test_llm_rewrite_falls_back_to_template_when_ungrounded(small_world, risk_mo
     monkeypatch.setattr(nar, "_llm_rewrite", lambda text: good)
     out = narrate(tr, use_llm=True)
     assert out["method"].startswith("llm:") and out["text"] == good
+
+
+def test_guard_ignores_digits_inside_identifiers(small_world, risk_model):
+    apps, grouped, truth = small_world
+    svc = GlassBoxService(risk_model, apps, grouped, truth)
+    tr = svc.decide(_live_ids(svc, 1)[0])
+    tr.decision.confidence_source = "learned-conf-U014-n625-435566f7"     # digits inside an id are not claims
+    assert check(template_narrative(tr), tr).grounded
+    assert not check(f"{tr.decision.verdict.value}: risk 25%", tr).grounded or 25 / 100 == tr.uncertainty.risk
+
+
+def test_website_and_applicant_builder(client):
+    c, svc = client
+    page = c.get("/")
+    assert page.status_code == 200 and "GlassBox" in page.text and page.headers["cache-control"] == "no-cache"
+    assert c.get("/static/app.js").status_code == 200
+    clean = c.post("/applicants", json={}).json()
+    assert clean["verdict"] == "APPROVE" and clean["application_id"].startswith("WEB-")
+    forged = c.post("/applicants", json={"income_proof_provider": "salary_slip_upload",
+                                         "verified_monthly_income": 150000, "bank_inflow": 65000}).json()
+    assert forged["verdict"] in ("ESCALATE_TO_HUMAN", "INSUFFICIENT_EVIDENCE", "REJECT")
+    assert any(cf["field"] == "monthly_income" for cf in forged["trace"]["conflicts"])
+    missing = c.post("/applicants", json={"bank_statement": False, "income_proof_provider": None}).json()
+    assert {m["source"] for m in missing["trace"]["missing_information"]} >= {"bank_statement", "income_proof"}
+    # applicants built on the site have no hidden truth: outcomes must be reported explicitly
+    assert c.post("/outcomes", json={"trace_id": clean["trace_id"]}).status_code == 422
+    assert c.post("/outcomes", json={"trace_id": clean["trace_id"], "bad_6m": False}).status_code == 200
+    assert c.post("/applicants", json={"product": "CAR"}).status_code == 422
+
+
+def test_tamper_demo_never_touches_the_real_ledger(small_world, risk_model):
+    apps, grouped, truth = small_world
+    svc = GlassBoxService(risk_model, apps, grouped, truth)
+    for a in _live_ids(svc, 4):
+        svc.decide(a)
+    c = TestClient(create_app(svc))
+    r = c.post("/audit/tamper-demo").json()
+    assert r["verification_of_tampered_copy"]["valid"] is False
+    assert r["verification_of_tampered_copy"]["broken_at_seq"] == r["tampered_seq"]
+    assert r["real_ledger"]["valid"] and c.get("/audit/verify").json()["valid"]
+    assert c.get("/stats").json()["traces"] == 4
+
+
+def test_learning_state_round_trip(small_world, risk_model):
+    apps, grouped, truth = small_world
+    a = GlassBoxService(risk_model, apps, grouped, truth)
+    for app_id in _live_ids(a, 60):
+        tr = a.decide(app_id)
+        a.record_outcome(tr.trace_id)
+    a.learning_update("2025-12-31")
+    b = GlassBoxService(risk_model, apps, grouped, truth)
+    b.loop.load_state(a.loop.state())
+    assert b.engine.registry.snapshot() == a.engine.registry.snapshot()
+    assert len(b.loop.comparisons) == len(a.loop.comparisons) and b.loop.n_updates == 1
+    tid = _live_ids(a, 61)[60]
+    assert a.decide(tid).decision.decision_confidence == b.decide(tid).decision.decision_confidence

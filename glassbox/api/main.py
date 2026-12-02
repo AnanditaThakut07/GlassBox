@@ -6,13 +6,18 @@ Docs: http://localhost:8000/docs
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from glassbox.api.composer import ApplicantSpec, compose
 from glassbox.api.service import GlassBoxService, NotFound
+
+WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
 ENTRY_TYPES = {"TRACE", "OUTCOME", "LEARNING"}
 
@@ -57,16 +62,33 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
 
     def guard(fn, *args, **kwargs):
         try:
-            return fn(*args, **kwargs)
+            with svc().lock:                    # one engine, one ledger: serialise access
+                return fn(*args, **kwargs)
         except NotFound as e:
             raise HTTPException(404, str(e.args[0]))
         except ValueError as e:
             raise HTTPException(422, str(e))
 
+    @app.middleware("http")
+    async def revalidate_site(request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"      # always pick up a new deploy
+        return response
+
+    @app.get("/", include_in_schema=False)
+    def index():
+        return FileResponse(WEB_DIR / "index.html")
+
+    if (WEB_DIR / "static").exists():
+        app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
+
     @app.get("/health")
     def health() -> dict[str, Any]:
         s = svc()
-        return {"status": "ok", "engine": s.engine.config_version, "model": s.engine.model.version, "ledger_entries": s.ledger.count()}
+        return {"status": "ok", "engine": s.engine.config_version, "model": s.engine.model.version, "ledger_entries": s.ledger.count(),
+                "thresholds": {k: s.engine.config[k] for k in ("approve_max_risk", "reject_min_risk",
+                                                                 "min_auto_confidence")}}
 
     @app.get("/applications")
     def applications(limit: int = Query(20, le=500), offset: int = 0, product: Optional[str] = None):
@@ -85,9 +107,23 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
             out["narrative"] = guard(s.narrative, tr.trace_id, False)
         return out
 
+    @app.post("/applicants")
+    def applicant(spec: ApplicantSpec) -> dict[str, Any]:
+        """Build an applicant from friendly inputs (inject conflicts, drop documents) and decide it."""
+        a, recs = compose(spec)
+        return decide(DecisionRequest(application=a, records=recs))
+
+    @app.get("/demo/cases")
+    def demo_cases():
+        return svc().demo_cases()
+
+    @app.get("/stats")
+    def stats():
+        return guard(svc().stats)
+
     @app.get("/decisions")
     def list_decisions(limit: int = Query(50, le=500), offset: int = 0):
-        return svc().ledger.list_traces(limit, offset)
+        return guard(svc().ledger.list_traces, limit, offset)
 
     @app.get("/decisions/{trace_id}")
     def get_decision(trace_id: str) -> dict[str, Any]:
@@ -120,17 +156,25 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
 
     @app.get("/learning/metrics")
     def learning_metrics() -> dict[str, Any]:
-        return svc().learning_metrics()
+        return guard(svc().learning_metrics)
+
+    @app.get("/learning/replay")
+    def learning_replay() -> dict[str, Any]:
+        return svc().replay_bundle()
 
     @app.get("/audit/verify")
     def audit_verify() -> dict[str, Any]:
-        return svc().verify()
+        return guard(svc().verify)
+
+    @app.post("/audit/tamper-demo")
+    def tamper_demo(seq: Optional[int] = None) -> dict[str, Any]:
+        return guard(svc().tamper_demo, seq)
 
     @app.get("/audit/entries")
     def audit_entries(entry_type: Optional[str] = None, limit: int = Query(50, le=500)):
         if entry_type and entry_type.upper() not in ENTRY_TYPES:
             raise HTTPException(422, f"entry_type must be one of {sorted(ENTRY_TYPES)}")
-        return svc().ledger.headers(entry_type.upper() if entry_type else None, limit)
+        return guard(svc().ledger.headers, entry_type.upper() if entry_type else None, limit)
 
     return app
 

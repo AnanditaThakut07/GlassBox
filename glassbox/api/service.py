@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -26,8 +27,10 @@ from glassbox.trace.schema import DecisionTrace
 from glassbox.trace.store import AuditLedger
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_LEDGER = ROOT / "artifacts" / "ledger.db"
-REPLAY_SUMMARY = ROOT / "artifacts" / "replay" / "summary.json"
+SITE_DIR = ROOT / "artifacts" / "site"
+DEFAULT_LEDGER = SITE_DIR / "ledger.db"
+REPLAY_BUNDLE = ROOT / "docs" / "replay"          # committed copy of the 18-month replay results
+MAX_ADHOC = 2000
 CONFIG_KEYS = {"approve_max_risk", "reject_min_risk", "min_auto_confidence"}
 
 
@@ -46,15 +49,30 @@ class GlassBoxService:
         self.records = records
         self.simulator = OutcomeSimulator(truth, seed=seed) if truth is not None else None
         self._adhoc: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {}   # app_id -> submitted inputs
+        self.lock = threading.RLock()
+        self._learned_at = 0
+        self.state_path: Path | None = None
 
     # ------------------------------------------------------------- factory
     @classmethod
-    def from_artifacts(cls, ledger_path: str | Path | None = None) -> "GlassBoxService":
+    def from_artifacts(cls, ledger_path: str | Path | None = None, load_state: bool = True) -> "GlassBoxService":
+        import joblib
+
         from glassbox.model.train import MODEL_PATH
         from glassbox.world.loader import load_applications, load_ground_truth, load_source_records
-        ledger = AuditLedger(ledger_path or os.environ.get("GLASSBOX_LEDGER", DEFAULT_LEDGER))
-        return cls(RiskModel.load(MODEL_PATH), load_applications(), load_source_records(), load_ground_truth(),
-                   ledger)
+        path = Path(ledger_path or os.environ.get("GLASSBOX_LEDGER", DEFAULT_LEDGER))
+        svc = cls(RiskModel.load(MODEL_PATH), load_applications(), load_source_records(), load_ground_truth(),
+                  AuditLedger(path))
+        svc.state_path = path.parent / "learning_state.joblib"
+        if load_state and svc.state_path.exists():
+            svc.loop.load_state(joblib.load(svc.state_path))
+            svc._learned_at = len(svc.loop.comparisons)
+        return svc
+
+    def save_state(self) -> None:
+        if self.state_path is not None:
+            import joblib
+            joblib.dump(self.loop.state(), self.state_path)
 
     # ------------------------------------------------------------- inputs
     def list_applications(self, limit: int = 20, offset: int = 0, product: str | None = None) -> list[dict]:
@@ -76,6 +94,8 @@ class GlassBoxService:
                records: list[dict[str, Any]] | None = None, as_of: str | None = None) -> DecisionTrace:
         if application is not None:
             app, recs = application, records or []
+            if len(self._adhoc) >= MAX_ADHOC:
+                self._adhoc.pop(next(iter(self._adhoc)))
             self._adhoc[app["application_id"]] = (app, recs)
         elif application_id:
             app, recs = self.inputs_for(application_id)
@@ -156,7 +176,15 @@ class GlassBoxService:
     # ------------------------------------------------------------- learning
     def learning_update(self, as_of: str | None = None) -> dict[str, Any]:
         as_of = as_of or pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d")
-        return self.loop.update(as_of)
+        seen = len(self.loop.comparisons)
+        if self.loop.n_updates and seen == self._learned_at:
+            # nothing new to learn from: don't let repeated clicks decay trust or churn versions
+            return {"update_id": None, "skipped": "no new outcomes since the last learning update",
+                    "outcomes_received": seen}
+        summary = self.loop.update(as_of)
+        self._learned_at = seen
+        self.save_state()
+        return summary
 
     def learning_metrics(self) -> dict[str, Any]:
         cmps = self.loop.comparisons
@@ -173,9 +201,55 @@ class GlassBoxService:
             "source_trust": self.engine.registry.snapshot(),
             "policy_recommendations": self.loop.policy_recommendations(),
         }
-        replay = json.loads(REPLAY_SUMMARY.read_text()) if REPLAY_SUMMARY.exists() else None
-        return {"live": live, "replay": {k: replay[k] for k in ("headline", "regime_shifts") if k in replay}
-                if replay else None}
+        summary = self.replay_bundle().get("summary")
+        return {"live": live, "replay": {k: summary[k] for k in ("headline", "regime_shifts") if k in summary}
+                if summary else None}
+
+    @staticmethod
+    def replay_bundle() -> dict[str, Any]:
+        """The 18-month static-vs-learning replay results, for the website's learning page."""
+        d = REPLAY_BUNDLE
+        if not (d / "summary.json").exists():
+            return {}
+        out: dict[str, Any] = {"summary": json.loads((d / "summary.json").read_text())}
+        for name in ("cohort_metrics", "trust_path_learning", "true_reliability"):
+            f = d / f"{name}.csv"
+            if f.exists():
+                out[name] = json.loads(pd.read_csv(f).to_json(orient="records"))
+        return out
+
+    def demo_cases(self) -> list[dict[str, Any]]:
+        f = (self.state_path.parent if self.state_path else SITE_DIR) / "demo_cases.json"
+        return json.loads(f.read_text()) if f.exists() else []
+
+    def stats(self) -> dict[str, Any]:
+        rows = self.ledger.conn.execute(
+            "SELECT json_extract(payload,'$.decision.verdict'), COUNT(*) FROM ledger WHERE entry_type='TRACE' "
+            "GROUP BY 1").fetchall()
+        return {"verdicts": dict(rows), "traces": self.ledger.count("TRACE"),
+                "outcomes": self.ledger.count("OUTCOME"), "learning_updates": self.ledger.count("LEARNING")}
+
+    def tamper_demo(self, seq: int | None = None) -> dict[str, Any]:
+        """Copy the ledger into memory, silently edit one decision, and show verification catching it.
+        The real ledger is never touched."""
+        import sqlite3
+        mem = sqlite3.connect(":memory:")
+        self.ledger.conn.backup(mem)
+        if seq is None:
+            seq = mem.execute("SELECT seq FROM ledger WHERE entry_type='TRACE' ORDER BY seq LIMIT 1 OFFSET "
+                              "(SELECT COUNT(*)/2 FROM ledger WHERE entry_type='TRACE')").fetchone()[0]
+        row = mem.execute("SELECT ref_id, json_extract(payload,'$.decision.verdict') FROM ledger WHERE seq=?",
+                          (seq,)).fetchone()
+        if row is None:
+            raise NotFound(f"no ledger entry {seq}")
+        new = "APPROVE" if row[1] != "APPROVE" else "REJECT"
+        mem.execute("UPDATE ledger SET payload = json_set(payload, '$.decision.verdict', ?) WHERE seq=?", (new, seq))
+        copy = AuditLedger.__new__(AuditLedger)
+        copy.path, copy.conn = ":memory:", mem
+        result = copy.verify_chain()
+        mem.close()
+        return {"tampered_seq": seq, "trace_id": row[0], "changed": {"verdict": [row[1], new]},
+                "verification_of_tampered_copy": result, "real_ledger": self.verify()}
 
     # ------------------------------------------------------------- audit
     def verify(self) -> dict[str, Any]:

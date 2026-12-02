@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GlassBox — Self-auditing AI decision engine</title>
+  <meta name="description" content="Every credit decision ships with its evidence, reasoning, uncertainty, conflicts, policy checks and a tamper-evident audit trail, and the engine learns from the outcomes it is later shown.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='4' y='4' width='24' height='24' rx='6' fill='none' stroke='%23338ced' stroke-width='3'/><rect x='11' y='11' width='10' height='10' rx='2' fill='%23338ced'/></svg>">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script>document.documentElement.dataset.theme = localStorage.getItem("gb-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/"><span class="logo" aria-hidden="true"></span>GlassBox</a>
+    <nav id="nav">
+      <a href="#/">Overview</a>
+      <a href="#/decide">Decide</a>
+      <a href="#/decisions">Decisions</a>
+      <a href="#/learning">Learning</a>
+      <a href="#/audit">Audit trail</a>
+      <a href="#/api">API</a>
+    </nav>
+    <div class="topbar-right">
+      <span id="chain-pill" class="pill" title="Audit chain status">checking chain…</span>
+      <button id="theme-toggle" class="icon-btn" aria-label="Toggle dark mode">◐</button>
+    </div>
+  </header>
+  <main id="app" tabindex="-1"><div class="loading">Loading…</div></main>
+  <footer class="footer">
+    GlassBox · SNH'26 SNH-AI-05 TrustChain AI · synthetic data only — no real people, lenders or bureaus ·
+    <a href="/docs">OpenAPI docs</a>
+  </footer>
+  <div id="tooltip" class="tooltip" role="status" hidden></div>
+  <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js" defer></script>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: setup test data train replay api app clean
+.PHONY: setup test data train replay seed api clean
 
 setup:            ## create venv and install dependencies
 	python3.11 -m venv .venv
@@ -19,7 +19,10 @@ train:            ## train the risk model on the historical book
 replay:           ## 18-month time replay: static vs learning engine -> docs/results.md
 	$(PY) -m glassbox.learning.replay
 
-api:              ## serve the HTTP API on :8000 (docs at /docs)
+seed:             ## seed the website: decision history, learned state, demo cases
+	$(PY) -m glassbox.api.seed
+
+api:              ## serve the website + API on :8000 (API docs at /docs)
 	$(PY) -m uvicorn glassbox.api.main:app --reload --port 8000
 
 clean:            ## remove generated data and artifacts
