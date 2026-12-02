@@ -101,6 +101,12 @@ def load_decision_config(path: Path = CONFIG_PATH) -> dict[str, Any]:
 
 
 class DecisionEngine:
+    def with_config(self, **changes: Any) -> "DecisionEngine":
+        """A copy of this engine with some decision thresholds changed (for what-if analysis)."""
+        clone = copy.copy(self)
+        clone.config = {**self.config, **changes}
+        return clone
+
     def __init__(self, model: RiskModel, registry: SourceTrustRegistry | None = None,
                  policy: PolicyEngine | None = None, config: dict[str, Any] | None = None,
                  confidence_model: ConfidenceModel | None = None):
@@ -114,7 +120,7 @@ class DecisionEngine:
 
     # ------------------------------------------------------------------ core
     def evaluate(self, app: dict[str, Any], ev: EvidenceBundle, overrides: dict[str, Any] | None = None,
-                 allow_counter_offer: bool = True) -> Evaluation:
+                 allow_counter_offer: bool = True, waivers: set[str] | None = None) -> Evaluation:
         cfg = self.config
         if overrides:
             ev = with_overrides(ev, overrides)
@@ -122,7 +128,7 @@ class DecisionEngine:
         x = build_features(app, ev)
         xc = build_features(app, ev, cons)
         risk = self.model.predict_one(x)
-        policy = self.policy.evaluate(PolicyContext(app, ev, x, xc))
+        policy = self.policy.evaluate(PolicyContext(app, ev, x, xc), waivers)
         effect = strongest_effect(policy)
         failing = [p for p in policy if p.effect != Effect.NONE]
         rationale: list[str] = []
@@ -153,7 +159,7 @@ class DecisionEngine:
                     amt = round(app["requested_amount"] * frac, -3)
                     app2 = {**app, "requested_amount": amt,
                             "new_emi": round(emi(amt, app["interest_rate"], app["tenure_months"]), 0)}
-                    sub = self.evaluate(app2, ev, None, allow_counter_offer=False)
+                    sub = self.evaluate(app2, ev, None, allow_counter_offer=False, waivers=waivers)
                     if sub.automated_verdict.extends_credit and sub.policy_effect.precedence < Effect.ESCALATE.precedence:
                         automated, counter = Verdict.CONDITIONAL_APPROVE, amt
                         p_aligned = 1 - float(sub.risk["risk"])
