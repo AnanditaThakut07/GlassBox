@@ -16,6 +16,9 @@ data:             ## generate the synthetic multi-source lending world
 train:            ## train the risk model on the historical book
 	$(PY) -m glassbox.model.train
 
+replay:           ## 18-month time replay: static vs learning engine -> docs/results.md
+	$(PY) -m glassbox.learning.replay
+
 clean:            ## remove generated data and artifacts
 	rm -rf data/generated artifacts/*
 	touch artifacts/.gitkeep

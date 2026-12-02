@@ -65,7 +65,8 @@ class Uncertainty(BaseModel):
     novelty_percentile: float
     structural_confidence: float
     penalties: dict[str, float]       # multiplicative evidence-quality factors applied
-    learned_adjustment: Optional[dict[str, Any]] = None   # set once the confidence model has learned
+    learned_adjustment: Optional[dict[str, Any]] = None   # set once the confidence model / overlays have learned
+    confidence_inputs: dict[str, float] = Field(default_factory=dict)  # features the learned confidence model uses
 
 
 class DecisionBlock(BaseModel):

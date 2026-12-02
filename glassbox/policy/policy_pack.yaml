@@ -98,6 +98,16 @@ rules:
     on_missing: CONDITION
     condition_text: "Employment unverified: obtain HR confirmation before disbursal"
 
+  - id: P022_WATCHLISTED_SOLE_SOURCE
+    category: integrity
+    description: A key fact may not rest solely on a provider whose learned reliability has fallen below the watchlist line
+    check: no_watchlisted_sole_source
+    params:
+      min_trust: 0.80
+      key_fields: [monthly_income, property_value, employment_confirmed, identity_verified, bureau_score]
+    effect_on_fail: ESCALATE
+    on_missing: ESCALATE
+
   - id: P030_HIGH_VALUE_SIGNOFF
     category: governance
     description: Loans above 50 lakh need a human credit officer's sign-off

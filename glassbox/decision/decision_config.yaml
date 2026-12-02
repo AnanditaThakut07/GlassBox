@@ -3,7 +3,7 @@ version: "2024.06-d1"
 
 approve_max_risk: 0.12        # auto-approve only below this P(60+ DPD in 6m)
 reject_min_risk: 0.30         # model-driven decline at or above this
-min_auto_confidence: 0.70     # below this decision confidence, a human decides
+min_auto_confidence: 0.85     # credit-extending calls below this P(correct) go to a human (≈ break-even)
 counter_offer_fractions: [0.8, 0.65, 0.5]   # amount reductions tried in the grey zone
 
 # Evidence-quality penalties for the structural confidence (v1, before learning)

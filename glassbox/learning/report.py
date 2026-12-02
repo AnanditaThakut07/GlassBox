@@ -1,0 +1,163 @@
+"""Write docs/results.md and charts from a replay run."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import pandas as pd  # noqa: E402
+
+ARM_COLORS = {"STATIC": "#94A3B8", "LEARNING": "#2563EB"}
+
+
+def _style(ax, title: str, ylabel: str) -> None:
+    ax.set_title(title, fontsize=11, loc="left", fontweight="bold")
+    ax.set_xlabel("live month")
+    ax.set_ylabel(ylabel)
+    ax.grid(alpha=0.25)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+
+
+def _line_chart(metrics: pd.DataFrame, col: str, title: str, ylabel: str, path: Path, shifts: list[int]) -> None:
+    fig, ax = plt.subplots(figsize=(7, 3.2), dpi=130)
+    for arm, g in metrics.groupby("arm"):
+        ax.plot(g["month"], g[col], marker="o", ms=3, lw=2, color=ARM_COLORS[arm], label=arm.title())
+    for s in shifts:
+        ax.axvline(s, color="#EF4444", lw=1, ls="--", alpha=0.5)
+    _style(ax, title, ylabel)
+    ax.legend(frameon=False)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def write_report(summary: dict[str, Any], metrics: pd.DataFrame, terr: dict[str, pd.DataFrame],
+                 learning: dict[str, Any], true_rel: pd.DataFrame, docs: Path) -> None:
+    img = docs / "img"
+    img.mkdir(parents=True, exist_ok=True)
+    shifts = sorted({s["from_live_month"] for s in summary["regime_shifts"].values()})
+
+    _line_chart(metrics, "confidence_ece", "Decision-confidence calibration error (lower is better)",
+                "ECE", img / "confidence_ece.png", shifts)
+    _line_chart(metrics, "overconfidence_gap", "Overconfidence: stated confidence minus accuracy (≥80% bucket)",
+                "gap", img / "overconfident.png", shifts)
+    _line_chart(metrics, "value_per_1000_apps_lakh", "Net value per 1,000 applications", "₹ lakh",
+                img / "value.png", shifts)
+    _line_chart(metrics, "bad_rate_auto_approved", "Bad rate among auto-approved loans", "bad rate",
+                img / "bad_rate.png", shifts)
+
+    # source trust convergence for the providers hit by regime shifts
+    tp = learning["trust_path"]
+    truth = true_rel.groupby(["month", "provider"])["correct"].mean().unstack()
+    fig, ax = plt.subplots(figsize=(7, 3.4), dpi=130)
+    for p, c in [("salary_slip_upload", "#A855F7"), ("valuer_east", "#F59E0B"), ("bureau_beta", "#22C55E"),
+                 ("payroll_api", "#38BDF8")]:
+        if p in tp.columns:
+            ax.plot(tp["month"], tp[p], lw=2.2, color=c, label=f"{p} (learned)")
+        if p in truth.columns:
+            ax.plot(truth.index, truth[p].rolling(2, min_periods=1).mean(), lw=1, ls=":", color=c,
+                    label=f"{p} (hidden truth)")
+    for s in shifts:
+        ax.axvline(s, color="#EF4444", lw=1, ls="--", alpha=0.5)
+    _style(ax, "Learned source trust vs hidden true reliability", "reliability")
+    ax.legend(frameon=False, fontsize=7, ncol=2)
+    fig.tight_layout()
+    fig.savefig(img / "source_trust.png")
+    plt.close(fig)
+
+    h = summary["headline"]
+    after_key = next(k for k in h if k.startswith("after_month_"))
+
+    def table(block: dict[str, dict[str, float]]) -> str:
+        keys = [("value_per_1000_apps_lakh", "Net value per 1,000 apps (₹ lakh)"),
+                ("loss_on_bad_auto_approvals_lakh", "Loss on bad auto-approvals (₹ lakh)"),
+                ("bad_rate_auto_approved", "Bad rate of auto-approved loans"),
+                ("auto_approval_rate", "Auto-approval rate"),
+                ("confidence_ece", "Decision-confidence ECE"),
+                ("confidence_brier", "Decision-confidence Brier score"),
+                ("overconfidence_gap", "Overconfidence gap (≥80% bucket: confidence − accuracy)"),
+                ("escalation_rate", "Escalation rate"),
+                ("escalation_precision", "Escalation precision (escalated files the engine would have got wrong)")]
+        rows = ["| Metric | Static pipeline | GlassBox (learning) |", "|---|---:|---:|"]
+        for k, label in keys:
+            s, l = block["STATIC"].get(k), block["LEARNING"].get(k)
+            rows.append(f"| {label} | {s} | {l} |")
+        return "\n".join(rows)
+
+    causes = summary["attribution_causes_learning_arm"]
+    total = sum(causes.values()) or 1
+    cause_rows = "\n".join(f"| {k} | {v:.1f} | {v / total:.0%} |" for k, v in causes.items())
+    reg = summary["final_registry_learning"]
+    trust_rows = "\n".join(
+        f"| {p} | {v['reliability']:.3f} | ±{v['uncertainty']:.3f} | {v['n_observations']:.0f} |"
+        for p, v in sorted(reg.items(), key=lambda kv: kv[1]["reliability"]))
+    seg = summary.get("segment_shifts_final", {}).get("shifts", {})
+    seg_rows = "\n".join(f"| {k} | {v:+.3f} |" for k, v in seg.items()) or "| (none) | |"
+    mae = h["source_trust_mae_final"]
+
+    md = f"""# GlassBox — Replay results
+
+*Generated by `make replay`. Every number below is recomputed from the synthetic world on each run.*
+
+The replay walks the 18-month live stream in order. Each month, every application is decided; at month end,
+the outcomes that have actually arrived (repayment of booked loans, bureau shadow-tracking of some declined
+applicants, human-review results, early-default reviews and a 10 % QC audit) are fed back. The **static** arm is
+the day-one engine, frozen. The **learning** arm runs the GlassBox learning loop. Both see identical applications
+and identical outcomes, and are scored in hindsight against the hidden truth.
+
+Hidden regime shifts the engine is never told about (dashed red lines in the charts):
+{chr(10).join(f"- **{k}** from live month {v['from_live_month']}" for k, v in summary['regime_shifts'].items())}
+
+## Headline — all live months
+
+{table(h['all_months'])}
+
+## After the regime shifts ({after_key.replace('_', ' ')})
+
+{table(h[after_key])}
+
+## Learning curves
+
+![Decision-confidence calibration](img/confidence_ece.png)
+
+![Overconfident errors](img/overconfident.png)
+
+![Net value](img/value.png)
+
+![Bad rate among auto-approved loans](img/bad_rate.png)
+
+## Did it discover the hidden source behaviour?
+
+Mean absolute error between learned trust and the true (hidden) reliability at the end of the replay:
+static **{mae['STATIC']:.3f}** vs learning **{mae['LEARNING']:.3f}**.
+
+![Source trust](img/source_trust.png)
+
+| Provider | Learned reliability | Uncertainty | Evidence weight |
+|---|---:|---:|---:|
+{trust_rows}
+
+## Learned segment overlays (post-model adjustments)
+
+| Segment | Logit shift applied to risk |
+|---|---:|
+{seg_rows}
+
+## Why were wrong decisions wrong? (error attribution, learning arm)
+
+| Primary cause | Blame (decision-equivalents) | Share |
+|---|---:|---:|
+{cause_rows}
+
+Confidence model in use at the end: `{summary['confidence_model']}`.
+
+## Policy recommendations raised by the self-audit (require human approval)
+
+{chr(10).join(f"- **{r['rule']}** — {r['recommendation']}" for r in summary.get('policy_recommendations', [])) or "- none"}
+"""
+    (docs / "results.md").write_text(md)

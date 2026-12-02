@@ -72,6 +72,12 @@ class ConfidenceModel(Protocol):
     def predict(self, meta: dict[str, float]) -> tuple[float, dict[str, Any]]: ...
 
 
+class RiskOverlay(Protocol):
+    version: str
+
+    def adjust(self, segment: str, risk: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]: ...
+
+
 @dataclass
 class Evaluation:
     """Everything the engine concluded for one (application, evidence, overrides)."""
@@ -109,12 +115,13 @@ class DecisionEngine:
 
     def __init__(self, model: RiskModel, registry: SourceTrustRegistry | None = None,
                  policy: PolicyEngine | None = None, config: dict[str, Any] | None = None,
-                 confidence_model: ConfidenceModel | None = None):
+                 confidence_model: ConfidenceModel | None = None, risk_overlay: RiskOverlay | None = None):
         self.model = model
         self.registry = registry or SourceTrustRegistry()
         self.policy = policy or PolicyEngine()
         self.config = config or load_decision_config()
         self.confidence_model = confidence_model
+        self.risk_overlay = risk_overlay
         raw = yaml.safe_dump(self.config, sort_keys=True).encode()
         self.config_version = f"decision-{self.config['version']}-{hashlib.sha256(raw).hexdigest()[:8]}"
 
@@ -128,6 +135,9 @@ class DecisionEngine:
         x = build_features(app, ev)
         xc = build_features(app, ev, cons)
         risk = self.model.predict_one(x)
+        overlay_info = None
+        if self.risk_overlay is not None:
+            risk, overlay_info = self.risk_overlay.adjust(f"{app['product']}/{ev.value('employment_type')}", risk)
         policy = self.policy.evaluate(PolicyContext(app, ev, x, xc), waivers)
         effect = strongest_effect(policy)
         failing = [p for p in policy if p.effect != Effect.NONE]
@@ -180,6 +190,8 @@ class DecisionEngine:
             confidence, learned = self.confidence_model.predict(meta)
             confidence = round(float(confidence), 4)
             source = self.confidence_model.version
+        if overlay_info:
+            learned = {**(learned or {}), "risk_overlay": overlay_info}
 
         # 3) final verdict with escalation / evidence gates
         verdict, reason = automated, None
@@ -355,7 +367,8 @@ class DecisionEngine:
             decision_confidence=res.confidence, confidence_source=res.confidence_source,
             rationale=res.rationale, conditions=res.conditions, counter_offer_amount=res.counter_offer_amount,
             escalation_reason=res.escalation_reason, required_actions=list(dict.fromkeys(actions)))
-        versions = Versions(engine=ENGINE_VERSION, model=self.model.version, policy=self.policy.version,
+        model_version = self.model.version + (f"+{self.risk_overlay.version}" if self.risk_overlay else "")
+        versions = Versions(engine=ENGINE_VERSION, model=model_version, policy=self.policy.version,
                             decision_config=self.config_version, source_trust=self.registry.version(),
                             confidence_model=res.confidence_source)
         tid = hashlib.sha256(f"{app['application_id']}|{ev.as_of}|{versions.model_dump_json()}".encode()).hexdigest()[:10]
@@ -370,6 +383,7 @@ class DecisionEngine:
                                     conformal_set=r["conformal_set"],
                                     novelty_percentile=round(float(r["novelty_percentile"]), 4),
                                     structural_confidence=res.structural_confidence, penalties=res.penalties,
-                                    learned_adjustment=res.learned_adjustment),
+                                    learned_adjustment=res.learned_adjustment,
+                                    confidence_inputs={k: round(float(v), 5) for k, v in res.meta.items()}),
             conflicts=ev.conflicts, missing_information=ev.missing, policy_evaluations=res.policy,
             decision=decision, model_explanation=contribs)

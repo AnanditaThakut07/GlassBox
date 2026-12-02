@@ -13,3 +13,4 @@ streamlit>=1.40
 plotly>=5.24
 pyvis>=0.3.2
 pytest>=8.0
+matplotlib>=3.8

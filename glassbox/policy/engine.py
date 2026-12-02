@@ -184,6 +184,23 @@ def _employment(ctx: PolicyContext, p: dict) -> tuple:
     return bool(v), v, True, "employment confirmed" if v else "employment NOT confirmed", ["employment_confirmed"]
 
 
+@check("no_watchlisted_sole_source")
+def _watchlist(ctx: PolicyContext, p: dict) -> tuple:
+    """Turns learned source trust into a decision constraint (vendor watchlist)."""
+    flagged = []
+    for field in p["key_fields"]:
+        rf = ctx.ev.resolved.get(field)
+        if rf is None or rf.rationale.startswith("hypothetical"):
+            continue
+        support = [f for f in ctx.ev.facts if f.fact_id in rf.supporting_fact_ids and not f.provenance.self_declared]
+        if support and all(f.source_reliability < p["min_trust"] for f in support):
+            flagged.append(f"{field} via {', '.join(sorted({str(f.provenance.provider) for f in support}))}")
+    return (not flagged, flagged, p["min_trust"],
+            "no key fact rests solely on a watchlisted provider" if not flagged
+            else "rests solely on watchlisted provider(s): " + "; ".join(flagged),
+            [f.split(" via ")[0] for f in flagged])
+
+
 @check("amount_below")
 def _amount(ctx: PolicyContext, p: dict) -> tuple:
     a = ctx.app["requested_amount"]
