@@ -1,0 +1,37 @@
+# ---------------------------------------------------------------------------
+# PUBLIC source registry — what the lender *believes* about each provider on
+# day one (vendor SLAs, past audits). This is NOT the hidden truth in
+# glassbox/world/world_config.yaml. Beliefs are stored as Beta(alpha, beta)
+# priors and are updated from post-decision outcomes by the learning loop.
+# ---------------------------------------------------------------------------
+
+sources:
+  application_form:      {max_fresh_days: 30,  self_declared: true}
+  credit_bureau:         {max_fresh_days: 90}
+  bank_statement:        {max_fresh_days: 45}
+  income_proof:          {max_fresh_days: 120}
+  employer_verification: {max_fresh_days: 30}
+  kyc:                   {max_fresh_days: 365}
+  property_valuation:    {max_fresh_days: 90}
+
+# Prior pseudo-counts. alpha / (alpha + beta) = prior reliability.
+providers:
+  application_form:   {alpha: 14, beta: 6}     # self-declared: useful, not proof
+  bureau_alpha:       {alpha: 46, beta: 4}
+  bureau_beta:        {alpha: 46, beta: 4}
+  aa_gateway_1:       {alpha: 45, beta: 5}
+  aa_gateway_2:       {alpha: 45, beta: 5}
+  payroll_api:        {alpha: 48, beta: 2}
+  salary_slip_upload: {alpha: 40, beta: 6}
+  itr_parser:         {alpha: 40, beta: 8}
+  hr_verify_api:      {alpha: 46, beta: 4}
+  manual_call:        {alpha: 40, beta: 8}
+  gig_platform_api:   {alpha: 40, beta: 8}
+  ekyc_service:       {alpha: 47, beta: 3}
+  video_kyc:          {alpha: 47, beta: 3}
+  valuer_north:       {alpha: 42, beta: 6}
+  valuer_south:       {alpha: 42, beta: 6}
+  valuer_east:        {alpha: 42, beta: 6}
+
+# Stale data keeps only this fraction of its trust.
+stale_trust_factor: 0.6
