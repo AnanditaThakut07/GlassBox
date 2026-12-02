@@ -13,6 +13,9 @@ test:             ## run the test suite
 data:             ## generate the synthetic multi-source lending world
 	$(PY) -m glassbox.world.generator
 
+train:            ## train the risk model on the historical book
+	$(PY) -m glassbox.model.train
+
 clean:            ## remove generated data and artifacts
 	rm -rf data/generated artifacts/*
 	touch artifacts/.gitkeep
