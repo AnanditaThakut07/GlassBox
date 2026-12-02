@@ -19,6 +19,9 @@ train:            ## train the risk model on the historical book
 replay:           ## 18-month time replay: static vs learning engine -> docs/results.md
 	$(PY) -m glassbox.learning.replay
 
+api:              ## serve the HTTP API on :8000 (docs at /docs)
+	$(PY) -m uvicorn glassbox.api.main:app --reload --port 8000
+
 clean:            ## remove generated data and artifacts
 	rm -rf data/generated artifacts/*
 	touch artifacts/.gitkeep

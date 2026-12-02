@@ -115,6 +115,17 @@ class AuditLedger:
             yield {"seq": seq, "entry_type": et, "ref_id": ref, "application_id": app, "recorded_at": at,
                    "payload": json.loads(payload), "prev_hash": prev, "hash": h}
 
+    def headers(self, entry_type: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        """Most recent chain entries without payloads (newest last)."""
+        q = "SELECT seq, entry_type, ref_id, application_id, recorded_at, prev_hash, hash FROM ledger"
+        args: tuple = ()
+        if entry_type:
+            q += " WHERE entry_type=?"
+            args = (entry_type,)
+        rows = self.conn.execute(q + " ORDER BY seq DESC LIMIT ?", (*args, limit)).fetchall()
+        keys = ("seq", "entry_type", "ref_id", "application_id", "recorded_at", "prev_hash", "hash")
+        return [dict(zip(keys, r)) for r in reversed(rows)]
+
     def list_traces(self, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "SELECT seq, ref_id, application_id, recorded_at, json_extract(payload,'$.decision.verdict'), "

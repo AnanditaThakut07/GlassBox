@@ -15,4 +15,5 @@ include = ["glassbox*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
-filterwarnings = ["ignore::PendingDeprecationWarning:shap.*", "ignore::DeprecationWarning:shap.*"]
+filterwarnings = ["ignore::PendingDeprecationWarning:shap.*", "ignore::DeprecationWarning:shap.*",
+                  "ignore:Using `httpx` with `starlette.testclient`"]
