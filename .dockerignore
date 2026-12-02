@@ -1,0 +1,13 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+data/generated
+artifacts/*
+!artifacts/.gitkeep
+.env
+*.pem
+*.key
+.DS_Store
