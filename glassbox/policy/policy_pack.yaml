@@ -1,0 +1,115 @@
+# ---------------------------------------------------------------------------
+# GlassBox credit policy pack (illustrative). Thresholds are modelled on common
+# Indian retail-lending practice (FOIR caps, tiered housing LTV caps, mandatory
+# KYC) but are NOT a statement of any regulator's or lender's actual rules.
+#
+# effect_on_fail decides what a failing rule does to the decision:
+#   REJECT                 hard decline
+#   INSUFFICIENT_EVIDENCE  cannot decide until the gap is closed
+#   ESCALATE               a human underwriter must decide
+#   CONDITION              approvable, but only with the stated condition
+# Precedence: REJECT > INSUFFICIENT_EVIDENCE > ESCALATE > CONDITION.
+# on_missing applies when the rule cannot be evaluated for lack of evidence.
+# ---------------------------------------------------------------------------
+
+version: "2024.06-r1"
+
+rules:
+  - id: P001_AGE_AT_MATURITY
+    category: eligibility
+    description: Borrower must be 21+ and at most 70 at loan maturity
+    check: age_at_maturity
+    params: {min_age: 21, max_age_at_maturity: 70}
+    effect_on_fail: REJECT
+    on_missing: INSUFFICIENT_EVIDENCE
+
+  - id: P002_MIN_BUREAU_SCORE
+    category: eligibility
+    description: Bureau score must be at least 650 when a bureau file exists
+    check: min_bureau_score
+    params: {min_score: 650}
+    effect_on_fail: REJECT
+    on_missing: CONDITION
+    condition_text: "New-to-credit: approve only with 12-month bank statement review and reduced limit"
+
+  - id: P003_RECENT_DELINQUENCY
+    category: eligibility
+    description: No more than 2 delinquency events in the last 12 months
+    check: max_dpd_events
+    params: {max_events: 2}
+    effect_on_fail: REJECT
+    on_missing: CONDITION
+    condition_text: "Delinquency history unknown: approve only with alternate credit data"
+
+  - id: P004_MAX_FOIR
+    category: affordability
+    description: Fixed obligations (existing + new EMI) must not exceed the FOIR cap of verified income
+    check: max_foir
+    params: {cap_personal: 0.60, cap_home: 0.65}
+    effect_on_fail: REJECT
+    on_missing: INSUFFICIENT_EVIDENCE
+    fragile_effect: ESCALATE      # passes on resolved income but fails on the conservative reading
+
+  - id: P005_MAX_LTV
+    category: collateral
+    description: Tiered loan-to-value cap for home loans (<=30L 90%, 30-75L 80%, >75L 75%)
+    check: max_ltv
+    params: {tiers: [[3000000, 0.90], [7500000, 0.80], [999999999999, 0.75]]}
+    applies_to: [HOME]
+    effect_on_fail: REJECT
+    on_missing: INSUFFICIENT_EVIDENCE
+    fragile_effect: CONDITION
+    condition_text: "Disburse only after an independent second valuation confirms LTV"
+
+  - id: P010_KYC_VERIFIED
+    category: mandatory_evidence
+    description: Identity must be verified by a KYC provider
+    check: kyc_verified
+    effect_on_fail: REJECT
+    on_missing: INSUFFICIENT_EVIDENCE
+
+  - id: P011_INCOME_VERIFIED
+    category: mandatory_evidence
+    description: Income must be evidenced by at least one independent source (bank statement or income proof)
+    check: income_independently_evidenced
+    effect_on_fail: INSUFFICIENT_EVIDENCE
+    on_missing: INSUFFICIENT_EVIDENCE
+
+  - id: P012_VALUATION_PRESENT
+    category: mandatory_evidence
+    description: Home loans need an independent property valuation
+    check: valuation_present
+    applies_to: [HOME]
+    effect_on_fail: INSUFFICIENT_EVIDENCE
+    on_missing: INSUFFICIENT_EVIDENCE
+
+  - id: P020_NO_UNRESOLVED_SEVERE_CONFLICT
+    category: integrity
+    description: No HIGH/CRITICAL evidence conflict may remain unresolved for an automated approval
+    check: no_unresolved_severe_conflict
+    effect_on_fail: ESCALATE
+    on_missing: ESCALATE
+
+  - id: P021_EMPLOYMENT_CONFIRMED
+    category: integrity
+    description: Declared salaried/gig employment must be confirmed when verification responded
+    check: employment_confirmed
+    effect_on_fail: ESCALATE
+    on_missing: CONDITION
+    condition_text: "Employment unverified: obtain HR confirmation before disbursal"
+
+  - id: P030_HIGH_VALUE_SIGNOFF
+    category: governance
+    description: Loans above 50 lakh need a human credit officer's sign-off
+    check: amount_below
+    params: {max_auto_amount: 5000000}
+    effect_on_fail: ESCALATE
+    on_missing: ESCALATE
+
+  - id: P040_NO_PROTECTED_ATTRIBUTES
+    category: fair_lending
+    description: The risk model must not use protected attributes (gender, religion, caste, marital status)
+    check: no_protected_features
+    params: {protected: [gender, religion, caste, marital_status, community]}
+    effect_on_fail: ESCALATE
+    on_missing: ESCALATE
