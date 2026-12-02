@@ -145,7 +145,10 @@ class RiskModel:
     def explain(self, x: dict[str, float], top_k: int | None = None) -> list[dict[str, Any]]:
         """Per-feature SHAP contributions (log-odds) for one case, largest first."""
         X = pd.DataFrame([x])[FEATURES]
-        explainer = shap.TreeExplainer(self.primary)
+        explainer = self.__dict__.get("_explainer")
+        if explainer is None:
+            explainer = shap.TreeExplainer(self.primary)
+            self.__dict__["_explainer"] = explainer
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", UserWarning)
             sv = explainer.shap_values(X)
@@ -175,6 +178,7 @@ class RiskModel:
     # ------------------------------------------------------------ persistence
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.__dict__.pop("_explainer", None)   # cache only, rebuilt on demand
         joblib.dump(self, path)
 
     @staticmethod

@@ -87,6 +87,12 @@ def _nan(v: Any) -> bool:
     return v is None or (isinstance(v, float) and math.isnan(v))
 
 
+def _hypothetical(ctx: PolicyContext, field: str) -> bool:
+    """True when a what-if analysis has supplied this field (gap assumed closed)."""
+    rf = ctx.ev.resolved.get(field)
+    return rf is not None and rf.rationale.startswith("hypothetical")
+
+
 # Each check returns (passed: bool | None, observed, threshold, reason, fields[, conservative_passed, cons_observed])
 @check("age_at_maturity")
 def _age(ctx: PolicyContext, p: dict) -> tuple:
@@ -147,14 +153,14 @@ def _kyc(ctx: PolicyContext, p: dict) -> tuple:
 def _income_ev(ctx: PolicyContext, p: dict) -> tuple:
     independent = {f.provenance.source for f in ctx.ev.facts
                    if f.field == "monthly_income" and not f.provenance.self_declared}
-    ok = bool(independent)
+    ok = bool(independent) or _hypothetical(ctx, "monthly_income")
     return ok, sorted(independent), ">=1 independent source", (
         f"income evidenced by {', '.join(sorted(independent))}" if ok else "income is only self-declared"), ["monthly_income"]
 
 
 @check("valuation_present")
 def _valuation(ctx: PolicyContext, p: dict) -> tuple:
-    ok = any(f.provenance.source == "property_valuation" for f in ctx.ev.facts)
+    ok = any(f.provenance.source == "property_valuation" for f in ctx.ev.facts) or _hypothetical(ctx, "property_value")
     return ok, ok, True, "independent valuation on file" if ok else "no independent valuation", ["property_value"]
 
 

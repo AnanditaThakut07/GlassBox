@@ -1,4 +1,3 @@
-import copy
 import math
 
 import numpy as np
@@ -8,26 +7,19 @@ from glassbox.evidence.builder import build_evidence
 from glassbox.evidence.registry import SourceTrustRegistry
 from glassbox.model.explain import attribute_to_evidence
 from glassbox.model.features import FEATURES, build_features
-from glassbox.model.risk import RiskModel, expected_calibration_error
+from glassbox.model.risk import expected_calibration_error
 from glassbox.model.train import feature_frame
-from glassbox.world.generator import LendingWorld, load_world_config
 from tests.helpers import clean_records, make_app, rec
 
 
 @pytest.fixture(scope="module")
-def trained():
-    cfg = copy.deepcopy(load_world_config())
-    cfg["calendar"].update(history_months=12, history_apps_per_month=250, live_months=1, live_apps_per_month=10)
-    apps, records, truth = LendingWorld(cfg).generate()
-    grouped: dict = {}
-    for r in records:
-        grouped.setdefault(r["application_id"], []).append(r)
+def trained(small_world, risk_model):
+    apps, grouped, truth = small_world
     hist = apps[apps["split"] == "history"]
     X = feature_frame(hist, grouped, SourceTrustRegistry())
     y = truth.set_index("application_id").loc[X.index, "bad_6m"].astype(int).to_numpy()
     cut = int(len(X) * 0.7)
-    model = RiskModel().fit(X.iloc[:cut], y[:cut], X.iloc[cut:], y[cut:])
-    return model, X.iloc[cut:], y[cut:]
+    return risk_model, X.iloc[cut:], y[cut:]
 
 
 def test_ece_is_zero_for_perfect_calibration():

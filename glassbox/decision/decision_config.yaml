@@ -1,0 +1,20 @@
+# Decision thresholds (risk appetite). Versioned together with the engine.
+version: "2024.06-d1"
+
+approve_max_risk: 0.12        # auto-approve only below this P(60+ DPD in 6m)
+reject_min_risk: 0.30         # model-driven decline at or above this
+min_auto_confidence: 0.70     # below this decision confidence, a human decides
+counter_offer_fractions: [0.8, 0.65, 0.5]   # amount reductions tried in the grey zone
+
+# Evidence-quality penalties for the structural confidence (v1, before learning)
+penalties:
+  unresolved_severe_conflict: 0.82
+  unresolved_conflict: 0.92
+  resolved_conflict: 0.97
+  missing_high: 0.90
+  missing_medium: 0.96
+  stale_evidence: 0.95
+  fragile_policy_pass: 0.88
+  conformal_ambiguous: 0.92
+  novelty_above_p95: 0.85
+  ensemble_std_scale: 2.0     # multiplier = 1 - scale * ensemble_std

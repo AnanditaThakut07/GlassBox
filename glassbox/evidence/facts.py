@@ -82,6 +82,7 @@ class Conflict(BaseModel):
     status: ResolutionStatus
     chosen_provider: Optional[str] = None
     rationale: str
+    decision_critical: Optional[bool] = None   # would resolving it the other way change the verdict?
 
 
 class MissingItem(BaseModel):
