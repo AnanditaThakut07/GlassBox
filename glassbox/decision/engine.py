@@ -286,6 +286,8 @@ class DecisionEngine:
         contribs = self.model.explain(res.features)
         fact_weights = {w["fact_id"]: w for w in attribute_to_evidence(contribs, ev)}
         trace = self._build_trace(app, ev, res, contribs, fact_weights, flips)
+        from glassbox.graph.builder import build_graph, digest  # local import: graph depends on trace schema
+        trace.evidence_graph = digest(build_graph(trace))
         return trace
 
     def _build_trace(self, app, ev: EvidenceBundle, res: Evaluation, contribs, fact_weights, flips) -> DecisionTrace:
@@ -364,4 +366,4 @@ class DecisionEngine:
                                     structural_confidence=res.structural_confidence, penalties=res.penalties,
                                     learned_adjustment=res.learned_adjustment),
             conflicts=ev.conflicts, missing_information=ev.missing, policy_evaluations=res.policy,
-            decision=decision, model_explanation=contribs[:12])
+            decision=decision, model_explanation=contribs)
