@@ -149,6 +149,27 @@ class AuditLedger:
             return self.conn.execute("SELECT COUNT(*) FROM ledger WHERE entry_type=?", (entry_type,)).fetchone()[0]
         return self.conn.execute("SELECT COUNT(*) FROM ledger").fetchone()[0]
 
+    def export_batch(self, after_seq: int, upto_seq: int, n: int = 200) -> list[str]:
+        """Raw ledger rows as JSON lines (payload is the exact canonical text that was hashed)."""
+        out = []
+        for seq, et, ref, app, at, payload, prev, h in self.conn.execute(
+                "SELECT seq, entry_type, ref_id, application_id, recorded_at, payload, prev_hash, hash "
+                "FROM ledger WHERE seq > ? AND seq <= ? ORDER BY seq LIMIT ?", (after_seq, upto_seq, n)).fetchall():
+            out.append(json.dumps({"seq": seq, "entry_type": et, "ref_id": ref, "application_id": app,
+                              "recorded_at": at, "prev_hash": prev, "hash": h, "payload": payload},
+                             ensure_ascii=False) + "\n")
+        return out
+
+    def max_seq(self) -> int:
+        return self.conn.execute("SELECT COALESCE(MAX(seq), 0) FROM ledger").fetchone()[0]
+
+    def entries_for(self, ref_id: str) -> list[dict[str, Any]]:
+        """Raw ledger rows for one trace (its TRACE entry and any OUTCOME entries), payload as hashed text."""
+        rows = self.conn.execute("SELECT seq, entry_type, ref_id, recorded_at, payload, prev_hash, hash FROM ledger "
+                                 "WHERE ref_id=? ORDER BY seq", (ref_id,)).fetchall()
+        keys = ("seq", "entry_type", "ref_id", "recorded_at", "payload", "prev_hash", "hash")
+        return [dict(zip(keys, r)) for r in rows]
+
     # ------------------------------------------------------------- integrity
     def verify_chain(self) -> dict[str, Any]:
         prev = GENESIS

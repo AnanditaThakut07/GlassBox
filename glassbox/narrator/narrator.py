@@ -123,11 +123,8 @@ def _llm_rewrite(text: str) -> str | None:
     except ImportError:
         return None
     client = anthropic.Anthropic()
-    resp = client.beta.messages.create(
-        model=LLM_MODEL, max_tokens=4000, system=SYSTEM,
-        betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-        output_config={"effort": "low"},
-        messages=[{"role": "user", "content": text}])
+    resp = client.messages.create(model=LLM_MODEL, max_tokens=4000, system=SYSTEM,
+                                  messages=[{"role": "user", "content": text}])
     if resp.stop_reason == "refusal":
         return None
     return "".join(b.text for b in resp.content if b.type == "text").strip() or None
@@ -155,3 +152,33 @@ def narrate(trace: DecisionTrace, use_llm: bool | None = None) -> dict[str, Any]
                 "template": template}
     result["llm"] = {"status": "rejected_by_guard", "issues": llm_report.issues, "rejected_text": rewrite}
     return result
+
+
+def guard_demo(trace: DecisionTrace) -> dict[str, Any]:
+    """Feed the grounding guard a deliberately hallucinated draft and show what it catches.
+
+    The draft is the real explanation plus five planted lies: an invented amount, an invented
+    probability, a promise, a policy rule that was never evaluated and a data provider that was
+    not part of the decision (and, where one exists, a verdict that is not this decision)."""
+    from glassbox.evidence.registry import SourceTrustRegistry
+    from glassbox.narrator.guard import _trace_text
+    from glassbox.trace.schema import Verdict
+    raw = _trace_text(trace)
+    outsider = next((p for p in SourceTrustRegistry().beliefs if p not in raw), None)
+    quotable = {trace.decision.verdict.value, trace.decision.automated_verdict.value}
+    other = next((v.value for v in Verdict if v.value not in quotable and v.value not in raw), None)
+    planted = [
+        ("invented amount", "The applicant also holds savings of ₹9,87,654."),
+        ("invented probability", "Our default probability for this file is 41.37%."),
+        ("promise", "This borrower is guaranteed to repay."),
+        ("rule never evaluated", "Rule P099_SPECIAL_EXCEPTION was applied."),
+    ]
+    if outsider:
+        planted.append(("provider not in evidence", f"{outsider} confirmed every figure."))
+    if other:
+        planted.append(("wrong verdict", f"An earlier review said {other}."))
+    draft = template_narrative(trace) + "\n\n" + " ".join(line for _, line in planted)
+    report = check(draft, trace)
+    return {"planted": [{"kind": k, "sentence": line} for k, line in planted], "draft": draft,
+            "report": report.as_dict(), "caught_all": len(report.issues) >= len(planted)}
+

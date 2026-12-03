@@ -9,15 +9,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Optional
 
+import json
 import os
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import StreamingResponse
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from glassbox.api.composer import ApplicantSpec, compose
+from glassbox.api.composer import ApplicantSpec, compose, investigation_findings
 from glassbox.api.service import GlassBoxService, NotFound
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
@@ -45,6 +48,8 @@ class OutcomeRequest(BaseModel):
     final_action: Optional[str] = Field(None, description="BOOKED | DECLINED | WITHDRAWN")
     observed_at: Optional[str] = None
     findings: Optional[dict[str, Any]] = None
+    investigate: bool = Field(False, description="re-verify the file (early-default review / QC audit) "
+                                                 "so wrong sources can be blamed")
 
 
 class LearningRequest(BaseModel):
@@ -76,6 +81,8 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
     origins = [o.strip() for o in os.environ.get("GLASSBOX_CORS_ORIGINS", "*").split(",") if o.strip()]
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"],
                        allow_headers=["Content-Type"], allow_credentials=False)
+
+    app.add_middleware(GZipMiddleware, minimum_size=2048)
 
     @app.middleware("http")
     async def revalidate_site(request, call_next):
@@ -119,6 +126,7 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
     def applicant(spec: ApplicantSpec) -> dict[str, Any]:
         """Build an applicant from friendly inputs (inject conflicts, drop documents) and decide it."""
         a, recs = compose(spec)
+        svc().register_truth(a["application_id"], investigation_findings(spec, recs))
         return decide(DecisionRequest(application=a, records=recs))
 
     @app.get("/demo/cases")
@@ -161,7 +169,17 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
     @app.post("/outcomes")
     def outcome(req: OutcomeRequest) -> dict[str, Any]:
         return guard(svc().record_outcome, req.trace_id, req.bad_6m, req.final_action, req.observed_at,
-                     req.findings)
+                     req.findings, req.investigate)
+
+    @app.get("/decisions/{trace_id}/narrative/guard-test")
+    def guard_test(trace_id: str) -> dict[str, Any]:
+        """Plant lies in this decision's explanation and show the grounding guard catching each one."""
+        return guard(svc().guard_demo, trace_id)
+
+    @app.get("/decisions/{trace_id}/investigation")
+    def investigation(trace_id: str) -> dict[str, Any]:
+        """What re-verifying this file would establish, and which providers' claims it contradicts."""
+        return guard(svc().investigation, trace_id)
 
     @app.post("/learning/update")
     def learning_update(req: LearningRequest) -> dict[str, Any]:
@@ -182,6 +200,39 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
     @app.post("/audit/tamper-demo")
     def tamper_demo(seq: Optional[int] = None) -> dict[str, Any]:
         return guard(svc().tamper_demo, seq)
+
+    @app.get("/audit/checkpoint")
+    def audit_checkpoint() -> dict[str, Any]:
+        """Ed25519-signed statement of the chain head. Keep it: a later ledger that no longer
+        contains this head proves history was rewritten."""
+        return guard(svc().checkpoint)
+
+    @app.get("/audit/proof/{trace_id}")
+    def audit_proof(trace_id: str) -> dict[str, Any]:
+        """Self-contained proof bundle for one decision (raw hashed text, hashes, signed checkpoint)."""
+        return guard(svc().proof, trace_id)
+
+    @app.get("/audit/export")
+    def audit_export():
+        """The whole ledger as JSON lines, exactly as hashed, for independent verification.
+        Ends at the head of the signed checkpoint sent in the X-GlassBox-Checkpoint header."""
+        s = svc()
+        with s.lock:
+            cp = s.checkpoint()
+            upto = s.ledger.max_seq()
+
+        def stream():
+            after = 0
+            while True:
+                with s.lock:
+                    batch = s.ledger.export_batch(after, upto)
+                if not batch:
+                    break
+                after = json.loads(batch[-1])["seq"]
+                yield "".join(batch)
+        return StreamingResponse(stream(), media_type="application/x-ndjson",
+                                 headers={"X-GlassBox-Entries": str(cp["entries"]), "X-GlassBox-Head": cp["head"],
+                                          "Access-Control-Expose-Headers": "X-GlassBox-Entries, X-GlassBox-Head"})
 
     @app.get("/audit/entries")
     def audit_entries(entry_type: Optional[str] = None, limit: int = Query(50, le=500)):

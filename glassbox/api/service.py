@@ -1,7 +1,7 @@
 """GlassBox service: one object that owns the engine, the learning loop and the audit ledger.
 
-The FastAPI app (``glassbox.api.main``) and the Streamlit UI both talk to this,
-so behaviour is identical whichever front end a reviewer uses.
+The FastAPI app (``glassbox.api.main``) wraps it, and the website, the seeder and the tests all go
+through it, so behaviour is identical everywhere.
 """
 
 from __future__ import annotations
@@ -49,9 +49,12 @@ class GlassBoxService:
         self.records = records
         self.simulator = OutcomeSimulator(truth, seed=seed) if truth is not None else None
         self._adhoc: dict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = {}   # app_id -> submitted inputs
+        self._truth: dict[str, dict[str, Any]] = {}   # app_id -> what an investigation would find (built applicants)
         self.lock = threading.RLock()
         self._learned_at = 0
         self.state_path: Path | None = None
+        from glassbox.trace.signing import CheckpointSigner
+        self.signer = CheckpointSigner()
 
     # ------------------------------------------------------------- factory
     @classmethod
@@ -117,6 +120,10 @@ class GlassBoxService:
             raise NotFound(f"unknown trace {trace_id}")
         return tr
 
+    def guard_demo(self, trace_id: str) -> dict[str, Any]:
+        from glassbox.narrator.narrator import guard_demo
+        return guard_demo(self.get_trace(trace_id))
+
     def narrative(self, trace_id: str, use_llm: bool | None = None) -> dict[str, Any]:
         return narrate(self.get_trace(trace_id), use_llm)
 
@@ -152,9 +159,31 @@ class GlassBoxService:
                 "verdict_changed": res.verdict != tr.decision.verdict}
 
     # ------------------------------------------------------------- outcomes
-    def record_outcome(self, trace_id: str, bad_6m: bool | None = None, final_action: str | None = None,
-                       observed_at: str | None = None, findings: dict[str, Any] | None = None) -> dict[str, Any]:
+    def register_truth(self, application_id: str, findings: dict[str, Any]) -> None:
+        if len(self._truth) >= MAX_ADHOC:
+            self._truth.pop(next(iter(self._truth)))
+        self._truth[application_id] = findings
+
+    def investigation(self, trace_id: str) -> dict[str, Any]:
+        """Preview what re-verifying this file would find, and which providers it would catch out."""
+        from glassbox.outcomes.investigation import audit_provider_claims
         tr = self.get_trace(trace_id)
+        findings = self._truth.get(tr.application_id)
+        if findings is None and self.simulator is not None and tr.application_id in self.simulator.truth.index:
+            from glassbox.outcomes.investigation import findings_from_truth
+            findings = findings_from_truth(self.simulator.truth.loc[tr.application_id].to_dict())
+        if findings is None:
+            return {"available": False, "findings": None, "audit": []}
+        _, recs = self.inputs_for(tr.application_id)
+        emp = next((rf.value for rf in tr.resolved_fields if rf.field == "employment_type"), None)
+        return {"available": True, "findings": findings, "audit": audit_provider_claims(recs, findings, emp)}
+
+    def record_outcome(self, trace_id: str, bad_6m: bool | None = None, final_action: str | None = None,
+                       observed_at: str | None = None, findings: dict[str, Any] | None = None,
+                       investigate: bool = False) -> dict[str, Any]:
+        tr = self.get_trace(trace_id)
+        if findings is None and investigate:
+            findings = self.investigation(trace_id)["findings"]
         if self.ledger.get_outcome(trace_id):
             raise ValueError(f"an outcome is already recorded for {trace_id}; the ledger is append-only")
         if bad_6m is None:
@@ -169,7 +198,8 @@ class GlassBoxService:
                 observation="BOOKED_LOAN" if action == "BOOKED" else "SHADOW_BUREAU",
                 final_decision_by="ENGINE" if tr.decision.verdict == tr.decision.automated_verdict else "HUMAN",
                 bad_6m=bad_6m, label="WENT_BAD" if bad_6m else "REPAID",
-                investigated=findings is not None, findings=findings)
+                investigated=findings is not None, findings=findings,
+                review=("EARLY_DEFAULT_REVIEW" if bad_6m else "QC_AUDIT") if findings is not None else None)
         app, recs = self.inputs_for(tr.application_id)
         cmp, attribution = self.loop.process_outcome(app, recs, tr, outcome)
         return {"outcome": outcome.model_dump(mode="json"), "comparison": cmp.model_dump(mode="json"),
@@ -202,6 +232,8 @@ class GlassBoxService:
             "segment_overlay": self.loop.segments.stats(),
             "source_trust": self.engine.registry.snapshot(),
             "policy_recommendations": self.loop.policy_recommendations(),
+            "automation_guard": getattr(self.loop.confidence, "unlock", {}),
+            "automation_floor": self.engine.config["min_auto_confidence"],
         }
         summary = self.replay_bundle().get("summary")
         return {"live": live, "replay": {k: summary[k] for k in ("headline", "regime_shifts") if k in summary}
@@ -214,7 +246,7 @@ class GlassBoxService:
         if not (d / "summary.json").exists():
             return {}
         out: dict[str, Any] = {"summary": json.loads((d / "summary.json").read_text())}
-        for name in ("cohort_metrics", "trust_path_learning", "true_reliability"):
+        for name in ("cohort_metrics", "trust_path_learning", "true_reliability", "reliability"):
             f = d / f"{name}.csv"
             if f.exists():
                 out[name] = json.loads(pd.read_csv(f).to_json(orient="records"))
@@ -274,3 +306,22 @@ class GlassBoxService:
     # ------------------------------------------------------------- audit
     def verify(self) -> dict[str, Any]:
         return self.ledger.verify_chain()
+
+    def checkpoint(self) -> dict[str, Any]:
+        """A signed statement of the current chain head (see glassbox.trace.signing)."""
+        return self.signer.checkpoint(self.verify())
+
+    def proof(self, trace_id: str) -> dict[str, Any]:
+        """Everything needed to check one decision independently: its raw ledger rows (the exact hashed
+        text), how each hash is computed, and a signed checkpoint of the head it belongs to."""
+        rows = self.ledger.entries_for(trace_id)
+        if not rows:
+            raise NotFound(f"unknown trace {trace_id}")
+        from glassbox.trace.store import chain_hash
+        for r in rows:
+            r["recomputed_hash"] = chain_hash(r["prev_hash"], r["payload"])
+            r["hash_ok"] = r["recomputed_hash"] == r["hash"]
+        return {"format": "glassbox.proof/v1", "trace_id": trace_id,
+                "hash_rule": "hash = SHA-256(prev_hash + payload), payload = the exact UTF-8 text below",
+                "entries": rows, "checkpoint": self.checkpoint(),
+                "verify_whole_chain": "GET /audit/export streams every entry; scripts/verify_ledger.py checks it offline"}

@@ -12,3 +12,6 @@ services:
     envVars:
       - key: GLASSBOX_CORS_ORIGINS
         value: "*"
+      # stable Ed25519 key for signed ledger checkpoints (Render generates a random secret once)
+      - key: GLASSBOX_SIGNING_SECRET
+        generateValue: true
