@@ -120,6 +120,7 @@ export function bindPointerFx() {
 /** Top bar: border once scrolled, hides on scroll down, returns on scroll up. */
 export function topbarBehaviour() {
   const bar = document.getElementById("topbar");
+  if (!bar) return;
   let last = 0;
   const on = y => {
     bar.classList.toggle("scrolled", y > 8);

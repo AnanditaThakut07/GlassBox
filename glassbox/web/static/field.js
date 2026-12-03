@@ -7,7 +7,7 @@
 
 const WRONG = new Set(["FALSE_APPROVE", "FALSE_REJECT", "HUMAN_MISS"]);
 const COL = {
-  pending: [119, 128, 143], right: [95, 212, 122], wrong: [235, 98, 99], glass: [156, 195, 255],
+  pending: [119, 128, 143], right: [95, 212, 122], wrong: [235, 98, 99], glass: [179, 154, 134],
   rule: "#1a212c", rule2: "#252e3b", dim: "#77808f", soft: "#a2abb9",
 };
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
@@ -52,7 +52,7 @@ export function createField(container, data, { thresholds, onPick, onHover, redu
     const el = (now - t0) / 1000;
     ctx.clearRect(0, 0, W, H);
     // guides: policy thresholds as geometry
-    ctx.font = '11.5px "IBM Plex Sans", system-ui, sans-serif';
+    ctx.font = '11.5px "Onest", system-ui, sans-serif';
     ctx.lineWidth = 1;
     ctx.strokeStyle = COL.rule; ctx.fillStyle = COL.dim;
     for (const c of [cMin, (cMin + 1) / 2, 1]) {

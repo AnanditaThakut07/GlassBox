@@ -87,7 +87,7 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
     @app.middleware("http")
     async def revalidate_site(request, call_next):
         response = await call_next(request)
-        if request.url.path == "/" or request.url.path.startswith("/static/"):
+        if request.url.path in ("/", "/console.html") or request.url.path.startswith(("/static/", "/assets/")):
             response.headers["Cache-Control"] = "no-cache"      # always pick up a new deploy
         return response
 
@@ -95,8 +95,13 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
     def index():
         return FileResponse(WEB_DIR / "index.html")
 
-    if (WEB_DIR / "static").exists():
-        app.mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static")
+    @app.get("/console.html", include_in_schema=False)
+    def console():
+        return FileResponse(WEB_DIR / "console.html")
+
+    for folder in ("static", "assets"):
+        if (WEB_DIR / folder).exists():
+            app.mount(f"/{folder}", StaticFiles(directory=WEB_DIR / folder), name=folder)
 
     @app.get("/health")
     def health() -> dict[str, Any]:

@@ -20,3 +20,6 @@ artifacts/*
 .DS_Store
 .idea/
 .vscode/
+
+# design-kit build state
+glassbox/web/.taste-skill/

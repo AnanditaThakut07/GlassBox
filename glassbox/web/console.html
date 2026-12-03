@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GlassBox console: decisions, stress tests, learning and the audit ledger</title>
+  <meta name="description" content="Every credit decision ships with its evidence, reasoning, uncertainty, conflicts, policy checks and a tamper-evident audit trail, and the engine learns from the outcomes it is later shown.">
+  <meta name="theme-color" content="#0A0B0D">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='4.5' y='4.5' width='23' height='23' rx='3' fill='none' stroke='%23a08672' stroke-width='2'/><rect x='12' y='12' width='8' height='8' rx='1' fill='%23a08672'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Onest:wght@400..700&family=Schibsted+Grotesk:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lenis@1.3.11/dist/lenis.css">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="mode-app">
+  <a class="skip" href="#app">Skip to content</a>
+
+
+  <header class="m-bar" id="m-bar">
+    <button class="m-menu" id="m-menu" type="button" aria-label="Open navigation" aria-controls="side" aria-expanded="false"><span></span><span></span></button>
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"><i></i></span>GlassBox</a>
+  </header>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <aside class="side" id="side" aria-label="Console navigation" data-lenis-prevent>
+    <a class="brand side-brand" href="/" aria-label="GlassBox home"><span class="mark" aria-hidden="true"><i></i></span><span>GlassBox<small>Credit decision console</small></span></a>
+    <nav id="nav" aria-label="Main">
+      <div class="nav-group"><span class="nav-h">Workspace</span>
+        <a href="#/overview" data-nav="overview"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg><span>Overview</span></a>
+        <a href="#/stress" data-nav="stress"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h12"/><path d="M4 13V8M8 13V3M12 13V6"/></svg><span>Stress test</span></a>
+        <a href="#/decisions" data-nav="decisions"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h10M3 6.5h10M3 10h6M3 13.5h4"/></svg><span>Decisions</span></a>
+      </div>
+      <div class="nav-group"><span class="nav-h">Assurance</span>
+        <a href="#/learning" data-nav="learning"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12.5 6 8l3 2.5L14 4"/><path d="M10.5 4H14v3.5"/></svg><span>Learning</span></a>
+        <a href="#/audit" data-nav="audit"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="6.5" width="5" height="3.5" rx="1.75"/><rect x="8.5" y="6.5" width="5" height="3.5" rx="1.75"/><path d="M6.5 8.25h3"/></svg><span>Audit ledger</span></a>
+      </div>
+      <div class="nav-group"><span class="nav-h">Developers</span>
+        <a href="#/api" data-nav="api"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5.5 4.5-3.5 3.5 3.5 3.5M10.5 4.5l3.5 3.5-3.5 3.5"/></svg><span>API reference</span></a>
+        <a href="/docs" id="docs-link" target="_blank" rel="noopener"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v4h-9v-9h4"/></svg><span>OpenAPI docs</span></a>
+      </div>
+    </nav>
+    <div id="tour" class="walk" aria-label="Guided walkthrough"></div>
+    <a id="chain-pill" class="chain" href="#/audit" title="Audit chain status"><span class="dot"></span><span class="chain-txt"><b>Ledger</b><span class="txt">checking…</span></span></a>
+  </aside>
+
+  <div class="frame">
+  <main id="app" tabindex="-1"><div class="boot"><span class="mark big" aria-hidden="true"><i></i></span></div></main>
+
+  <footer class="footer">
+    <div class="footer-in">
+      <span class="brand small"><span class="mark" aria-hidden="true"><i></i></span>GlassBox</span>
+      <span class="dim">SNH'26 · SNH-AI-05 TrustChain AI · synthetic data only: no real people, lenders or bureaus</span>
+      <span class="footer-links"><a href="#/api">API</a><a href="https://github.com/AnanditaThakut07/GlassBox">Source</a></span>
+    </div>
+  </footer>
+  </div>
+
+  <div id="tooltip" class="tooltip" role="status" hidden></div>
+  
+  <script src="/static/config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/gsap.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/ScrollTrigger.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.13.0/dist/SplitText.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lenis@1.3.11/dist/lenis.min.js"></script>
+  <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js" defer></script>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

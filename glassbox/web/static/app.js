@@ -47,7 +47,7 @@ const OUTCOME_TEXT = {
   UNOBSERVED: "outcome not observable",
 };
 const loadingView = (msg = "") => { $app.innerHTML = `<div class="boot"><div style="text-align:center"><span class="mark big" aria-hidden="true"><i></i></span>${msg ? `<p class="dim" style="margin-top:18px">${esc(msg)}</p>` : ""}</div></div>`; };
-const fail = e => { $app.innerHTML = `<div class="page"><div class="panel"><h2 class="display" style="font-size:2rem">Something went wrong</h2><p class="err" style="margin-top:10px">${esc(e.message || e)}</p><a class="btn ghost" style="margin-top:18px" href="#/">Back to the start</a></div></div>`; };
+const fail = e => { $app.innerHTML = `<div class="page"><div class="panel"><h2 class="display" style="font-size:2rem">Something went wrong</h2><p class="err" style="margin-top:10px">${esc(e.message || e)}</p><a class="btn ghost" style="margin-top:18px" href="/">Back to the start</a></div></div>`; };
 function busy(btn, label) { btn.disabled = true; btn.dataset.label = btn.innerHTML; btn.innerHTML = label; }
 function idle(btn) { btn.disabled = false; btn.innerHTML = btn.dataset.label; }
 const go = hash => { location.hash = hash; };
@@ -88,7 +88,7 @@ const markTour = () => document.querySelectorAll("#tour a").forEach(a => a.class
 
 // ------------------------------------------------------------------ router
 const routes = [
-  [/^$/, landing], [/^overview$/, overviewPage], [/^(?:stress|play|decide)$/, playPage], [/^decisions$/, decisionsPage],
+  [/^(?:overview)?$/, overviewPage], [/^(?:stress|play|decide)$/, playPage], [/^decisions$/, decisionsPage],
   [/^trace\/([^/]+)(?:\/(\w+))?$/, tracePage], [/^learning$/, learningPage], [/^audit$/, auditPage], [/^api$/, apiPage],
 ];
 async function route() {
@@ -96,12 +96,11 @@ async function route() {
   pageCleanup.forEach(fn => fn()); pageCleanup = [];
   pageScope();
   hideTip();
-  document.body.classList.toggle("mode-landing", path === "");
-  document.body.classList.toggle("mode-app", path !== "");
+  document.body.classList.add("mode-app");
   closeNav();
   document.querySelectorAll("#nav a[data-nav]").forEach(a => {
     const target = a.dataset.nav;
-    a.classList.toggle("active", target === path || (target === "decisions" && path.startsWith("trace/")) || (target === "stress" && /^(play|decide)$/.test(path)));
+    a.classList.toggle("active", target === (path || "overview") || (target === "decisions" && path.startsWith("trace/")) || (target === "stress" && /^(play|decide)$/.test(path)));
   });
   markTour();
   for (const [re, fn] of routes) {
@@ -114,7 +113,7 @@ async function route() {
       return;
     }
   }
-  $app.innerHTML = `<div class="page"><p class="muted">Page not found. <a href="#/">Go to the start</a></p></div>`;
+  $app.innerHTML = `<div class="page"><p class="muted">Page not found. <a href="/">Go to the start</a></p></div>`;
 }
 addEventListener("hashchange", () => { scrollTop(); route(); });
 function closeNav() {
@@ -1252,13 +1251,13 @@ async function drawGraph(traceId, full = false) {
       const big = n.type === "Decision" || n.type === "Outcome";
       const lbl = n.type === "Source" ? L.provider(n.label || n.id) : n.type === "Decision" ? `${VERDICT_LABEL[n.verdict] || String(n.label).split("\n")[0]}` : String(n.label || n.id);
       return { id: n.id, label: lbl, level: LEVEL[n.type] ?? 3, shape: big ? "box" : "dot",
-        size: n.type === "Source" ? 13 : 9, color: { background: color, border: blamed.has(n.id) ? "#eb6263" : color, highlight: { background: "#9cc3ff", border: "#9cc3ff" }, hover: { background: color, border: "#eceff3" } },
+        size: n.type === "Source" ? 13 : 9, color: { background: color, border: blamed.has(n.id) ? "#eb6263" : color, highlight: { background: "#b39a86", border: "#b39a86" }, hover: { background: color, border: "#eceff3" } },
         borderWidth: blamed.has(n.id) ? 4 : 1, margin: big ? 10 : undefined,
         font: { color: big ? "#07090d" : "#a2abb9", size: 12, face: "Geist, system-ui, sans-serif", multi: true },
         title: `${n.type}: ${String(n.label || n.id).replace(/\n/g, " ")}` };
     });
     const edges = graph.edges.map(e => ({ from: e.source, to: e.target, arrows: { to: { enabled: true, scaleFactor: .5 } }, title: e.type,
-      color: { color: EDGE_COLORS[e.type] || "#2a3342", highlight: "#9cc3ff", hover: "#9cc3ff" }, width: e.type === "BLAMED_FOR" ? 3 : 1,
+      color: { color: EDGE_COLORS[e.type] || "#2a3342", highlight: "#b39a86", hover: "#b39a86" }, width: e.type === "BLAMED_FOR" ? 3 : 1,
       dashes: e.type === "CONTRADICTS" || e.type === "MISSING_FOR" }));
     const start = () => {
       const net = new window.vis.Network(box, { nodes, edges }, {
