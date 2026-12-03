@@ -126,7 +126,7 @@ const STAGES = [
 
 async function landing() {
   loadingView();
-  const [stats, field, replay] = await Promise.all([api("/stats"), api("/decisions/field"), api("/learning/replay")]);
+  const [stats, field, replay] = await Promise.all([api("/stats"), api("/decisions/field").catch(() => null), api("/learning/replay")]);
   const story = CASES.find(c => c.key === "source_error") || CASES.find(c => c.key === "conflict_escalation") || CASES[0];
   const t = story ? await api(`/decisions/${encodeURIComponent(story.trace_id)}`).catch(() => null) : null;
   const h = replay.summary?.headline;
@@ -211,14 +211,17 @@ async function landing() {
   // hero motion
   splitRise($app.querySelector("#wm"), { stagger: .02 });
   splitRise($app.querySelector("#hero-h"), { delay: .25 });
-  const wrong = field.rows.filter(r => r[4] >= 0 && r[5] >= 0 && ["FALSE_APPROVE", "FALSE_REJECT", "HUMAN_MISS"].includes(field.outcomes[r[4]])).length;
+  const wrong = !field ? null : field.rows.filter(r => r[4] >= 0 && r[5] >= 0 && ["FALSE_APPROVE", "FALSE_REJECT", "HUMAN_MISS"].includes(field.outcomes[r[4]])).length;
   odometer($app.querySelector("#s-dec"), int(stats.traces), { delay: .5 });
   odometer($app.querySelector("#s-out"), int(stats.outcomes), { delay: .62 });
-  odometer($app.querySelector("#s-err"), int(wrong), { delay: .74 });
+  if (wrong == null) $app.querySelector("#s-err").closest(".stat").remove();
+  else odometer($app.querySelector("#s-err"), int(wrong), { delay: .74 });
   $app.querySelectorAll("[data-odo]").forEach(el => odometer(el, el.dataset.odo, { scroll: true }));
   ["#story-h", "#learn-h", "#tamper-h", "#cta-h"].forEach(s => splitRise($app.querySelector(s), { scroll: true }));
 
-  // the ledger field
+  // the ledger field (optional: the landing still works if this one call fails)
+  if (!field) $app.querySelector("#field").remove(), $app.querySelector(".scroll-cue")?.remove();
+  else {
   const f = createField($app.querySelector("#field"), field, {
     thresholds: CONFIG?.thresholds, reduced: reduced(),
     onHover: (p, e) => p ? showTip(`<div style="margin-bottom:6px">${verdict(p.verdict)}</div>
@@ -229,6 +232,7 @@ async function landing() {
   });
   onCleanup(() => f.destroy());
   $app.querySelector("#field-cap").textContent = `${int(f.counts.total)} decisions · ${int(f.counts.right)} proved right · ${int(f.counts.wrong)} proved wrong`;
+  }
 
   $app.querySelector("#open-story")?.addEventListener("click", () => {
     const s = $app.querySelector("#story");

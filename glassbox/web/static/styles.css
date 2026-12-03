@@ -83,7 +83,7 @@ h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.005em; }
 #nav a:hover { color: var(--ink); text-decoration: none; background: var(--raised); }
 #nav a.active { color: var(--ink); }
 #nav a.active::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 1.5px; background: var(--glass); }
-.chain { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); padding: 6px 12px; border: 1px solid var(--rule-2); border-radius: 999px; font-variant-numeric: tabular-nums; }
+.chain { margin-left: auto; white-space: nowrap; flex-shrink: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); padding: 6px 12px; border: 1px solid var(--rule-2); border-radius: 999px; font-variant-numeric: tabular-nums; }
 .chain:hover { text-decoration: none; border-color: var(--glass-line); color: var(--ink); }
 .chain .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
 .chain.ok .dot { background: var(--good-ink); box-shadow: 0 0 0 0 rgba(95, 212, 122, .5); animation: ping 2.4s infinite; }
@@ -415,3 +415,4 @@ details.table-view summary:hover { color: var(--soft); }
   .grain { display: none; }
 }
 @media (max-width: 600px) { .ev-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 44px; gap: 10px; font-size: 13px; } .ev-row .trust { width: 44px; } .field-axis.y, .field-caption { display: none; } .scroll-cue { position: static; margin-top: 18px; } .scroll-cue i { display: none; } .field-legend { left: 0; justify-content: flex-start; padding-left: 0; gap: 10px; font-size: 11.5px; } }
+@media (max-width: 480px) { .chain { font-size: 12px; padding: 5px 10px; } .chain .txt { display: inline-block; max-width: 9.5em; overflow: hidden; text-overflow: ellipsis; } }
