@@ -132,7 +132,8 @@ def run_arm(name: str, learn: bool, apps: pd.DataFrame, records: dict, truth: pd
     return {"decisions": df, "trust_path": pd.DataFrame(trust_path), "attributions": loop.attributions,
             "causes": dict(causes), "segment_history": loop.segments.history,
             "confidence_model": loop.confidence.version, "registry": engine.registry.snapshot(),
-            "policy_recommendations": loop.policy_recommendations()}
+            "policy_recommendations": loop.policy_recommendations(),
+            "automation_guard": getattr(loop.confidence, "unlock", {})}
 
 
 def cohort_metrics(df: pd.DataFrame) -> pd.DataFrame:
@@ -212,9 +213,22 @@ def run(data_dir: Path = OUT_DIR, months: int | None = None) -> dict[str, Any]:
     return summary
 
 
+def reliability_table(decisions: pd.DataFrame, bins: int = 10) -> pd.DataFrame:
+    """Reliability diagram data: stated decision confidence vs how often the engine's own call was right."""
+    d = decisions.dropna(subset=["automated_correct"]).copy()
+    d["bin"] = np.minimum((d["confidence"] * bins).astype(int), bins - 1)
+    out = (d.groupby(["arm", "bin"]).agg(n=("confidence", "size"), mean_confidence=("confidence", "mean"),
+                                          accuracy=("automated_correct", "mean")).reset_index())
+    out["mean_confidence"] = out["mean_confidence"].round(4)
+    out["accuracy"] = out["accuracy"].astype(float).round(4)
+    return out[out["n"] >= 15]
+
+
 def export_bundle(src: Path = REPLAY_DIR, dst: Path = DOCS / "replay") -> None:
     """Copy the small replay results the website serves into docs/ (committed with the code)."""
     dst.mkdir(parents=True, exist_ok=True)
+    if (src / "decisions.csv").exists():
+        reliability_table(pd.read_csv(src / "decisions.csv")).to_csv(dst / "reliability.csv", index=False)
     for name in ("summary.json", "cohort_metrics.csv", "trust_path_learning.csv", "true_reliability.csv"):
         shutil.copyfile(src / name, dst / name)
 
@@ -257,6 +271,7 @@ def summarize(df, metrics, terr, static, learning, world) -> dict[str, Any]:
         "segment_shifts_final": learning["segment_history"][-1] if learning["segment_history"] else {},
         "confidence_model": learning["confidence_model"],
         "policy_recommendations": learning["policy_recommendations"],
+        "automation_guard_final": learning.get("automation_guard", {}),
     }
 
 

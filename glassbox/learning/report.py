@@ -106,7 +106,7 @@ def write_report(summary: dict[str, Any], metrics: pd.DataFrame, terr: dict[str,
 
 The replay walks the 18-month live stream in order. Each month, every application is decided; at month end,
 the outcomes that have actually arrived (repayment of booked loans, bureau shadow-tracking of some declined
-applicants, human-review results, early-default reviews and a 10 % QC audit) are fed back. The **static** arm is
+applicants, human-review results, early-default reviews, a 10 % QC audit and desk re-valuations of home loans) are fed back. The **static** arm is
 the day-one engine, frozen. The **learning** arm runs the GlassBox learning loop. Both see identical applications
 and identical outcomes, and are scored in hindsight against the hidden truth.
 

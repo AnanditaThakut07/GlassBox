@@ -25,7 +25,7 @@ from glassbox.confidence.meta_model import LearnedConfidence
 from glassbox.confidence.segments import SegmentCalibrator
 from glassbox.decision.engine import DecisionEngine
 from glassbox.outcomes.comparator import Comparison, Outcome, compare
-from glassbox.outcomes.investigation import QC_AUDIT_RATE
+from glassbox.outcomes.investigation import QC_AUDIT_RATE, VALUATION_AUDIT_RATE
 from glassbox.trace.schema import DecisionTrace
 from glassbox.trace.store import AuditLedger
 
@@ -71,9 +71,12 @@ class LearningLoop:
         else:
             audit = attribution["provider_audit"] if attribution else []
         if audit:
-            weight = 1.0 if outcome.bad_6m else 1.0 / QC_AUDIT_RATE   # inverse-probability weighting
-            self.pending_audits.append({"audit": audit, "weight": weight, "at": outcome.observed_at,
-                                        "trace_id": trace.trace_id})
+            # inverse-probability weights: defaults are always reviewed; a performing loan's documents are
+            # checked only by the QC sample, its valuation by the QC sample or a desk re-valuation
+            weight = 1.0 if outcome.bad_6m else 1.0 / QC_AUDIT_RATE
+            val_weight = 1.0 if outcome.bad_6m else 1.0 / VALUATION_AUDIT_RATE
+            self.pending_audits.append({"audit": audit, "weight": weight, "valuation_weight": val_weight,
+                                        "at": outcome.observed_at, "trace_id": trace.trace_id})
         if self.ledger is not None:
             self.ledger.record_outcome(trace.trace_id, {
                 **outcome.model_dump(mode="json"), "comparison": cmp.model_dump(mode="json"),
@@ -149,19 +152,30 @@ class LearningLoop:
 
         if self.learn_trust:
             reg.decay(TRUST_DECAY)
-            per_provider: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
+            # Self-normalised (Hajek) inverse-probability weighting: the weights correct the *share* of
+            # correct claims for how files were sampled (defaults always audited, performing loans only
+            # via a 10% QC sample), but the update counts only as many observations as audits actually
+            # happened, so one up-weighted QC finding cannot pose as ten files of evidence.
+            per_provider: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0])
             for item in self.pending_audits:
                 by_prov: dict[str, bool] = {}
+                valuer: dict[str, bool] = {}
                 for claim in item["audit"]:
                     p = claim["provider"]
                     by_prov[p] = by_prov.get(p, True) and claim["correct"]
+                    valuer[p] = valuer.get(p, True) and claim.get("field") == "property_value"
                 for p, ok in by_prov.items():
-                    reg.update(p, ok, weight=item["weight"], reason="investigation audit", at=item["at"])
-                    per_provider[p][0 if ok else 1] += item["weight"]
+                    w = item.get("valuation_weight", item["weight"]) if valuer[p] else item["weight"]
+                    per_provider[p][0 if ok else 1] += w
+                    per_provider[p][2] += 1
+            for p, (w_ok, w_bad, n) in per_provider.items():
+                share = w_ok / (w_ok + w_bad)
+                reg.update(p, True, weight=n * share, reason=f"{n} investigation audit(s), IPW share correct", at=as_of)
+                reg.update(p, False, weight=n * (1 - share), reason=f"{n} investigation audit(s), IPW share wrong", at=as_of)
             after = reg.snapshot()
             summary["trust_changes"] = {
                 p: {"before": before[p]["reliability"], "after": after[p]["reliability"],
-                    "evidence_for": round(v[0], 1), "evidence_against": round(v[1], 1)}
+                    "evidence_for": round(v[0], 1), "evidence_against": round(v[1], 1), "audits": v[2]}
                 for p, v in per_provider.items()}
             self.pending_audits = []
 
@@ -174,12 +188,13 @@ class LearningLoop:
             now = pd.Timestamp(as_of)
             ages = [(now - pd.Timestamp(e["decided_at"])).days / 30.4 for e in self.examples]
             self.confidence.fit([e["meta"] for e in self.examples], [e["correct"] for e in self.examples],
-                                ages, uid)
+                                ages, uid, floor=self.engine.config["min_auto_confidence"])
             if self.confidence.is_trained:
                 self.engine.confidence_model = self.confidence
             summary["confidence_model"] = {"version": self.confidence.version, "n_train": self.confidence.n_train,
                                            "top_coefficients": dict(sorted(self.confidence.coefficients.items(),
-                                                                           key=lambda kv: -abs(kv[1]))[:6])}
+                                                                           key=lambda kv: -abs(kv[1]))[:6]),
+                                           "automation_guard": getattr(self.confidence, "unlock", {})}
         summary["policy_recommendations"] = self.policy_recommendations()
         if self.ledger is not None:
             self.ledger.record_learning(uid, summary, as_of)
