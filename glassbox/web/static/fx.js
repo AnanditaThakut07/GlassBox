@@ -13,6 +13,7 @@ let lenis = null;
 export function smoothScroll() {
   if (lenis || reduced() || !window.Lenis || !hasGsap()) return lenis;
   lenis = new window.Lenis({ duration: 1.1, easing: t => 1 - Math.pow(1 - t, 4), anchors: false });
+  window.__lenis = lenis;           // handy for automated screenshots and the console
   lenis.on("scroll", ST.update);
   g.ticker.add(t => lenis.raf(t * 1000));
   g.ticker.lagSmoothing(0);

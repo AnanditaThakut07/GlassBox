@@ -46,7 +46,7 @@ export const source = k => SOURCES[k] || String(k ?? "").replace(/_/g, " ");
 export const cause = k => CAUSES[k] || sentence(k).toLowerCase();
 export function conflictName(code, fieldName) {
   if (CODES[code]) return CODES[code];
-  if (code?.startsWith("CNF_")) return `sources disagree on ${field(fieldName || code.slice(4).toLowerCase()).toLowerCase()}`;
+  if (code?.startsWith("CNF_")) return `sources disagree on ${field(fieldName || code.slice(4).toLowerCase()).toLowerCase().replace(/\bemis\b/g, "EMIs")}`;
   return sentence(code).toLowerCase();
 }
 

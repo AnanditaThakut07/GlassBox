@@ -139,8 +139,8 @@ docker build -t glassbox . && docker run -p 7860:7860 glassbox
 | Page | What a reviewer can do |
 |---|---|
 | **Overview** | Live ledger stats, replay headline, eight real cases from the ledger (clean approval, policy decline, conflicting evidence, missing evidence that matters, a mistake traced to a lying source, an escalation that paid off, a rule that may be too strict) |
-| **Decide** | Build an applicant and inject an inflated payslip, withheld bank consent, a negative employer check, a generous valuer…, or decide an application from the live stream |
-| **Decision record** | A verdict brief (what drove it, every self-check), the seven-stage trace, the machine-readable record with download, proof bundle and an in-browser seal check, a fact-checked explanation with a "try to make it lie" test, the interactive evidence graph (click any node to light its route to the decision), a what-if panel (override evidence, waive rules, move thresholds, never logged), and "observe the outcome" to watch attribution happen |
+| **Try to fool it** | A live sandbox: pick a borrower, move the sliders, switch on tricks (forge a payslip, hide a loan, invent a job, refuse bank access, borrow an identity, a friendly valuer) and watch the engine re-decide in real time and score which tricks it caught. Seal the result to the ledger, or decide an application from the live stream |
+| **Decision record** | Reads top-down: verdict and risk gauge, a plain-language brief, the seven-step journey, what happened next (fast-forward the outcome and see the blame), and live what-if sliders; the full auditor view holds a verdict brief (what drove it, every self-check), the seven-stage trace, the machine-readable record with download, proof bundle and an in-browser seal check, a fact-checked explanation with a "try to make it lie" test, the interactive evidence graph (click any node to light its route to the decision), a what-if panel (override evidence, waive rules, move thresholds, never logged), and "observe the outcome" to watch attribution happen |
 | **Learning** | Replay curves with regime-shift markers, learned trust vs hidden truth, a reliability diagram, the automation guard per segment, error causes, policy recommendations citing their evidence, and the site's own live learning state |
 | **Audit trail** | Verify the whole ledger in your own browser against a signed checkpoint, inspect entries, and tamper with an in-memory copy to watch verification fail |
 
@@ -150,6 +150,7 @@ docker build -t glassbox . && docker run -p 7860:7860 glassbox
 |---|---|---|
 | `POST` | `/decisions` | decide by `application_id`, or a full application with its source records |
 | `POST` | `/applicants` | build an applicant from friendly inputs and decide it |
+| `POST` | `/applicants/preview` | same, as a dry run: decides without writing to the ledger |
 | `GET` | `/decisions/{trace_id}` | the full `DecisionTrace`, with its outcome once observed |
 | `GET` | `/decisions/{trace_id}/graph` | evidence graph (JSON, or `?format=html`) + strongest influence paths |
 | `GET` | `/decisions/{trace_id}/narrative` | grounded plain-English explanation (`?llm=true` for the guarded Claude rewrite) |
