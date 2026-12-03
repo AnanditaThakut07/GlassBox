@@ -2,7 +2,8 @@
 
 Real lenders learn the truth about a file in two ways: an *early-default
 review* when a loan goes bad (documents re-verified, fraud checked) and a
-*quality-control audit* of a random sample of performing loans. Only those
+*quality-control audit* of a random sample of performing loans (plus a desk
+re-valuation of a sample of performing home loans, which checks only the valuer). Only those
 investigations reveal what the applicant's income, obligations, employment
 and identity really were — and therefore which provider was right.
 
@@ -19,6 +20,11 @@ from glassbox.evidence.ingest import FIELD_MAP
 from glassbox.evidence.resolver import ABSOLUTE_FLOOR, tolerance_for
 
 QC_AUDIT_RATE = 0.10
+# Lenders also send a sample of performing home loans to a second, panel valuer for a desk re-valuation
+# (a routine control on valuer quality). It establishes only the property's value.
+VALUATION_RECHECK_RATE = 0.25
+# chance a performing home loan's valuation is checked one way or the other (QC audit or re-valuation)
+VALUATION_AUDIT_RATE = QC_AUDIT_RATE + (1 - QC_AUDIT_RATE) * VALUATION_RECHECK_RATE
 
 
 def findings_from_truth(truth: dict[str, Any]) -> dict[str, Any]:

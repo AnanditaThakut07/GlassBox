@@ -14,8 +14,13 @@ intervention on the original inputs, and the full decision pipeline is re-run:
 * IRREDUCIBLE_RISK     – evidence fully corrected and still wrong, with no
                          sign of miscalibration (a genuinely unlucky case)
 
-Interventions that flip the decision share the blame, weighted by how far
-each one moved the risk score. Every blame item names the evidence-graph node
+Interventions that flip the decision share the blame. A flip through the
+risk score is weighted by how far it moved risk; a flip through a binding gate
+(a waived rule, a filled mandatory document) moves no risk at all, so it is
+weighted as a gate flip (GATE_WEIGHT) instead of being floored to nothing.
+When nothing flips on its own, a correction of the evidence that would have
+pushed risk out of appetite (the verdict survived only through a counter-offer)
+still takes a share, so a lying source is not hidden behind IRREDUCIBLE_RISK. Every blame item names the evidence-graph node
 it lands on, so the graph can highlight it.
 """
 
@@ -33,6 +38,8 @@ from glassbox.trace.schema import DecisionTrace
 OPTIMISTIC = {"monthly_income": max, "existing_emi": min, "property_value": max}
 MISCALIBRATION_GAP = 0.05
 MIN_SEGMENT_N = 25
+GATE_WEIGHT = 0.10        # a flip through a binding gate counts like a 10-point move in risk
+EVIDENCE_CAUSES = ("SOURCE_ERROR", "MISSING_EVIDENCE", "CONFLICT_MISRESOLVED")
 
 
 def segment_key(trace: DecisionTrace) -> str:
@@ -82,6 +89,7 @@ class Attributor:
                                        app, corrected_records(records, findings, fill_sources={s}, as_of=as_of),
                                        eng.registry, as_of))))
 
+        conflict_fixes: dict[str, Any] = {}
         for c in trace.conflicts:
             if c.kind != "SOURCE_DISAGREEMENT" or c.field not in OPTIMISTIC:
                 continue
@@ -89,6 +97,7 @@ class Attributor:
             rf = ev.resolved.get(c.field)
             alt = (rf.conservative_value if bad else OPTIMISTIC[c.field](values)) if rf else None
             if alt is not None and rf is not None and alt != rf.value:
+                conflict_fixes[c.field] = alt
                 candidates.append(("CONFLICT_MISRESOLVED", f"conflict:{c.code}",
                                    f"{c.field} resolved to {rf.value:,.0f}; the other reading was {alt:,.0f}",
                                    lambda f=c.field, a=alt: eng.evaluate(app, ev, {f: a})))
@@ -109,30 +118,42 @@ class Attributor:
                                lambda: eng.with_config(approve_max_risk=eng.config["approve_max_risk"] * 0.7)
                                .evaluate(app, ev)))
 
+        approve_max = eng.config["approve_max_risk"]
         tried: list[dict[str, Any]] = []
         for cause, node, detail, fn in candidates:
             r = fn()
+            r_risk = float(r.risk["risk"])
+            delta = r_risk - base_risk
+            gate = abs(delta) < 0.005 or cause == "POLICY_TOO_STRICT" or r.policy_effect != base.policy_effect
             tried.append({"cause": cause, "node": node, "detail": detail,
                           "counterfactual_verdict": r.automated_verdict.value,
-                          "counterfactual_risk": round(float(r.risk["risk"]), 4),
-                          "risk_delta": round(float(r.risk["risk"]) - base_risk, 4),
-                          "flips": automated_was_correct(r.automated_verdict, bad)})
+                          "counterfactual_risk": round(r_risk, 4),
+                          "risk_delta": round(delta, 4),
+                          "mechanism": "GATE" if gate else "SCORE",
+                          "flips": automated_was_correct(r.automated_verdict, bad),
+                          # bad loan: the corrected evidence would have put risk outside appetite
+                          "crosses_appetite": bool(bad and cause in EVIDENCE_CAUSES
+                                                   and base_risk <= approve_max < r_risk)})
 
         flipping = [t for t in tried if t["flips"]]
         joint = None
-        evidence_causes = [t for t in tried if t["cause"] in ("SOURCE_ERROR", "MISSING_EVIDENCE")]
-        if not flipping and findings and evidence_causes:
-            # no single fix suffices: try fixing all the evidence at once
-            fixed = corrected_records(records, findings, providers=set(wrong_providers),
-                                      fill_sources={s for s, _ in fillable}, as_of=as_of)
-            r = eng.evaluate(app, build_evidence(app, fixed, eng.registry, as_of))
+        evidence_causes = [t for t in tried if t["cause"] in EVIDENCE_CAUSES]
+        if not flipping and evidence_causes and (findings or conflict_fixes):
+            # no single fix suffices: fix all the evidence at once (sources, gaps and conflicts)
+            fixed_ev = (build_evidence(app, corrected_records(records, findings, providers=set(wrong_providers),
+                                                              fill_sources={s for s, _ in fillable}, as_of=as_of),
+                                       eng.registry, as_of) if findings else ev)
+            r = eng.evaluate(app, fixed_ev, {f: v for f, v in conflict_fixes.items() if f in fixed_ev.resolved} or None)
             joint = {"counterfactual_verdict": r.automated_verdict.value,
                      "counterfactual_risk": round(float(r.risk["risk"]), 4)}
             if automated_was_correct(r.automated_verdict, bad):
                 flipping = evidence_causes
+        if not flipping:
+            flipping = [t for t in tried if t["crosses_appetite"]]
 
         if flipping:
-            weights = [max(abs(t["risk_delta"]), 0.01) for t in flipping]
+            weights = [GATE_WEIGHT if t["mechanism"] == "GATE" else max(abs(t["risk_delta"]), 0.005)
+                       for t in flipping]
             total = sum(weights)
             blame = [{**t, "share": round(w / total, 4)} for t, w in zip(flipping, weights)]
         else:
@@ -147,9 +168,12 @@ class Attributor:
                           "counterfactual_verdict": None, "counterfactual_risk": None, "risk_delta": None,
                           "flips": None}]
             else:
+                caught = (f"{', '.join(wrong_providers)} misreported, but correcting {'it' if len(wrong_providers) == 1 else 'them'} "
+                          f"changes nothing (the engine had not relied on the wrong claims); "
+                          if wrong_providers else "evidence was accurate (or unverifiable); ")
                 blame = [{"cause": "IRREDUCIBLE_RISK", "node": "model:risk", "share": 1.0,
-                          "detail": ("evidence was accurate (or unverifiable) and the profile looked "
-                                     f"{'safe' if bad else 'risky'}; no intervention changes the call"),
+                          "detail": (caught + f"the profile looked {'safe' if bad else 'risky'} and "
+                                     "no intervention changes the call"),
                           "counterfactual_verdict": None, "counterfactual_risk": None, "risk_delta": None,
                           "flips": None}]
 

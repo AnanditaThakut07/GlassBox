@@ -36,7 +36,8 @@ class Outcome(BaseModel):
     final_action: str                  # BOOKED | DECLINED | WITHDRAWN
     bad_6m: Optional[bool]             # None when the outcome cannot be observed
     label: str
-    investigated: bool = False         # early-default review or QC audit
+    investigated: bool = False         # early-default review, QC audit or valuation re-check
+    review: Optional[str] = None       # EARLY_DEFAULT_REVIEW | QC_AUDIT | VALUATION_RECHECK
     findings: Optional[dict[str, Any]] = None
 
 

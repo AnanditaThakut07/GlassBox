@@ -7,7 +7,8 @@
 * Escalated / insufficient-evidence files go to a human underwriter who
   manually verifies documents: usually finds the truth, sometimes not.
 * Every bad loan gets an early-default review; a random 10 % of performing
-  loans get a QC audit. Only these produce investigation findings.
+  loans get a QC audit, and a quarter of the remaining performing home loans
+  get a desk re-valuation by a second valuer. Only these produce findings.
 """
 
 from __future__ import annotations
@@ -18,7 +19,9 @@ import numpy as np
 import pandas as pd
 
 from glassbox.outcomes.comparator import Outcome
-from glassbox.outcomes.investigation import QC_AUDIT_RATE, findings_from_truth
+import math
+
+from glassbox.outcomes.investigation import QC_AUDIT_RATE, VALUATION_RECHECK_RATE, findings_from_truth
 from glassbox.trace.schema import DecisionTrace, Verdict
 
 HUMAN_ACCURACY = 0.85          # chance the underwriter's manual verification gets it right
@@ -62,7 +65,13 @@ class OutcomeSimulator:
             observation = "SHADOW_BUREAU"
 
         investigated = action == "BOOKED" and (bad or self.rng.random() < QC_AUDIT_RATE)
+        review = ("EARLY_DEFAULT_REVIEW" if bad else "QC_AUDIT") if investigated else None
+        findings = findings_from_truth(t) if investigated else None
+        pv = t.get("true_property_value")
+        if (action == "BOOKED" and not investigated and pv is not None and not (isinstance(pv, float) and math.isnan(pv))
+                and self.rng.random() < VALUATION_RECHECK_RATE):
+            investigated, review, findings = True, "VALUATION_RECHECK", {"property_value": float(pv)}
         return Outcome(trace_id=trace.trace_id, application_id=trace.application_id, observed_at=when,
                        observation=observation, final_decision_by=by, final_action=action, bad_6m=bad,
-                       label="WENT_BAD" if bad else "REPAID", investigated=investigated,
-                       findings=findings_from_truth(t) if investigated else None)
+                       label="WENT_BAD" if bad else "REPAID", investigated=investigated, review=review,
+                       findings=findings)

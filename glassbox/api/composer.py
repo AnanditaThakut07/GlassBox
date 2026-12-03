@@ -42,6 +42,32 @@ class ApplicantSpec(BaseModel):
     declared_property_value: Optional[float] = None
     valuer: str = "valuer_north"
     valuation_amount: Optional[float] = None
+    # the hidden truth an investigation would establish (default: the bank statement / valuer are honest)
+    true_monthly_income: Optional[float] = None
+    true_property_value: Optional[float] = None
+
+
+def investigation_findings(spec: ApplicantSpec, records: list[dict[str, Any]]) -> dict[str, Any]:
+    """What a post-default investigation of this built applicant would establish.
+
+    The builder knows what it faked: an inflated payslip claims more than the bank statement shows,
+    so the truth is the bank inflow unless given explicitly. Same canonical fields as the synthetic world."""
+    s = spec
+    income = s.true_monthly_income or (s.bank_inflow if s.bank_inflow is not None and s.bank_statement
+                                       else s.declared_monthly_income)
+    f: dict[str, Any] = {"monthly_income": float(income), "existing_emi": float(s.existing_emi),
+                         "bounce_count_6m": int(s.bounce_count_6m),
+                         "employment_confirmed": True if s.employer_confirmed is None else bool(s.employer_confirmed),
+                         "identity_verified": True if s.kyc_verified is None else bool(s.kyc_verified)}
+    if s.bureau_score is not None:
+        f["bureau_score"] = int(s.bureau_score)
+        f["dpd_events_12m"] = int(s.dpd_events_12m)
+    if s.product == "HOME":
+        val = next((r["payload"].get("valuation_amount") for r in records if r["source"] == "property_valuation"
+                    and r["status"] == "RECEIVED"), None)
+        if s.true_property_value or val:
+            f["property_value"] = float(s.true_property_value or val)
+    return f
 
 
 EMPLOYER_PROVIDER = {"SALARIED": "hr_verify_api", "SELF_EMPLOYED": "manual_call", "GIG": "gig_platform_api"}
