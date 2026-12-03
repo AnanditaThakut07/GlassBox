@@ -4,6 +4,8 @@ import {
   smoothScroll, scrollTop, scrollToY, pageScope, inScope, refresh, reveal, splitRise, odometer, decrypt,
   bindPointerFx, topbarBehaviour, reduced, hasGsap,
 } from "./fx.js";
+import * as L from "./labels.js";
+import { verifyLedger, witnesses } from "./verify.js";
 
 const $app = document.getElementById("app");
 const API = (window.GLASSBOX_API || "").replace(/\/$/, "");
@@ -172,7 +174,7 @@ async function landing() {
     <div class="section-head"><h2 id="learn-h">It learns from being wrong.</h2>
       <p>Eighteen months of applications replayed twice, against the same hidden truth: once with the day-one engine frozen, once with GlassBox learning. Neither is told that a valuer starts inflating, a forged-payslip ring appears, or gig incomes collapse.</p></div>
     <div class="grid g4">
-      ${[["Net value per 1,000 applications", `₹${after.LEARNING.value_per_1000_apps_lakh.toFixed(1)}L`, `static ₹${after.STATIC.value_per_1000_apps_lakh.toFixed(1)}L`],
+      ${[["Lost on bad auto-approvals", `₹${after.LEARNING.loss_on_bad_auto_approvals_lakh.toFixed(1)}L`, `static ₹${after.STATIC.loss_on_bad_auto_approvals_lakh.toFixed(1)}L`],
          ["Confidence calibration error", after.LEARNING.confidence_ece.toFixed(3), `static ${after.STATIC.confidence_ece.toFixed(3)} · lower is better`],
          ["Source-trust error vs truth", h.source_trust_mae_final.LEARNING.toFixed(3), `static ${h.source_trust_mae_final.STATIC.toFixed(3)} · lower is better`],
          ["Escalations that caught a mistake", pct(after.LEARNING.escalation_precision), `static ${pct(after.STATIC.escalation_precision)}`]]
@@ -519,6 +521,99 @@ async function decisionsPage(offset = 0) {
   $app.querySelector("#prev")?.addEventListener("click", () => { scrollTop(); decisionsPage(Math.max(0, offset - 50)).then(() => reveal($app)); });
 }
 
+
+// ------------------------------------------------------------------ verdict brief
+// The top of every record: the call in one sentence, what moved the risk, and what the engine
+// checked about itself. The fact-checked written explanation sits underneath, folded.
+function headline(t) {
+  const d = t.decision, u = t.uncertainty, cfg = CONFIG?.thresholds || { approve_max_risk: .12, reject_min_risk: .3 };
+  const rejectRule = t.policy_evaluations.find(p => p.result === "FAIL" && p.effect === "REJECT");
+  const why = d.escalation_reason ? L.prose(d.escalation_reason, t) : "";
+  switch (d.verdict) {
+    case "APPROVE": return `Approved. Risk of ${pct(u.risk)} is inside the ${pct(cfg.approve_max_risk, 0)} appetite and the engine is ${pct(d.decision_confidence, 0)} sure of the call.`;
+    case "CONDITIONAL_APPROVE": return d.counter_offer_amount
+      ? `Approved for a smaller loan of ${inr(d.counter_offer_amount)}: at the requested amount the risk sat in the grey zone.`
+      : `Approved, on ${d.conditions.length === 1 ? "one condition" : `${d.conditions.length} conditions`}: ${L.prose(d.conditions[0], t).replace(/\.$/, "")}.`;
+    case "REJECT": return rejectRule ? `Declined by credit policy: ${rejectRule.description.replace(/\.$/, "").toLowerCase()} (${L.prose(rejectRule.reason, t)}).`
+      : `Declined. Risk of ${pct(u.risk)} is above the ${pct(cfg.reject_min_risk, 0)} limit.`;
+    case "ESCALATE_TO_HUMAN": return `Referred to a person. ${why ? why.charAt(0).toUpperCase() + why.slice(1).replace(/\.$/, "") + "." : ""}`;
+    case "INSUFFICIENT_EVIDENCE": return `On hold until documents arrive. ${why ? why.charAt(0).toUpperCase() + why.slice(1).replace(/\.$/, "") + "." : ""}`;
+  }
+  return VERDICT_LABEL[d.verdict] || d.verdict;
+}
+
+function drivers(t) {
+  const rows = (t.model_explanation || []).filter(c => Math.abs(c.contribution) >= .02).slice(0, 5);
+  if (!rows.length) return `<p class="dim">No single factor moved the score much.</p>`;
+  const max = Math.max(...rows.map(r => Math.abs(r.contribution)));
+  return `<ul class="drivers">${rows.map(r => {
+    const w = Math.abs(r.contribution) / max * 50, up = r.contribution > 0;
+    const v = typeof r.value === "number" ? (Math.abs(r.value) < 1 && r.value % 1 ? pct(r.value, 0) : int(Math.round(r.value * 100) / 100)) : esc(r.value);
+    return `<li><span class="dl">${esc(L.field(r.feature))}<b>${v}</b></span>
+      <span class="db" title="${up ? "raises" : "lowers"} risk by ${Math.abs(r.contribution).toFixed(2)} log-odds"><i class="${up ? "up" : "down"}" style="--w:${w.toFixed(1)}%"></i></span>
+      <span class="dd ${up ? "up" : "down"}">${up ? "raises risk" : "lowers risk"}</span></li>`; }).join("")}</ul>`;
+}
+
+function selfChecks(t) {
+  const sources = new Set(t.evidence_used.map(e => e.provider));
+  const verified = t.evidence_used.filter(e => !e.self_declared);
+  const weakest = verified.reduce((a, e) => !a || e.effective_reliability < a.effective_reliability ? e : a, null);
+  const open = t.conflicts.filter(c => c.status === "UNRESOLVED"), critical = t.conflicts.filter(c => c.decision_critical);
+  const flips = t.missing_information.filter(m => m.could_flip_decision);
+  const fails = t.policy_evaluations.filter(p => p.result === "FAIL"), unk = t.policy_evaluations.filter(p => p.result === "NOT_EVALUABLE");
+  const gate = t.reasoning_path.find(s => s.name === "SELF_AUDIT_GATE");
+  const block = t.uncertainty.learned_adjustment?.automation_block;
+  const row = (state, title, text) => `<li class="ck ${state}"><i aria-hidden="true"></i><div><b>${title}</b><span>${text}</span></div></li>`;
+  return `<ul class="checks">
+    ${row("ok", "Evidence", `${t.evidence_used.length} facts from ${sources.size} sources${weakest ? `; least trusted: ${esc(L.provider(weakest.provider))} at ${pct(weakest.effective_reliability, 0)}` : ""}`)}
+    ${row(t.conflicts.length ? (open.length ? "bad" : "warn") : "ok", "Conflicts", t.conflicts.length
+      ? `${t.conflicts.length} found, ${open.length} left unresolved${critical.length ? `, ${critical.length} could change the verdict` : ""}: ${esc(L.conflictName(t.conflicts[0].code, t.conflicts[0].field))}`
+      : "no source contradicts another")}
+    ${row(t.missing_information.length ? (flips.length ? "bad" : "warn") : "ok", "Missing evidence", t.missing_information.length
+      ? `${t.missing_information.length} gap${t.missing_information.length > 1 ? "s" : ""}, ${flips.length ? `${flips.length} of which could change the verdict` : "none of which could change the verdict"}`
+      : "everything required arrived")}
+    ${row(fails.length ? "bad" : unk.length ? "warn" : "ok", "Credit policy", `${t.policy_evaluations.length} rules: ${fails.length} failed${unk.length ? `, ${unk.length} could not be checked` : ""}`)}
+    ${row(gate?.outputs?.overridden ? "bad" : "ok", "Self-audit gate", esc(L.prose(gate?.summary || "not recorded (older engine)", t)))}
+    ${block ? row("warn", "Learning guard", esc(L.prose(block, t))) : ""}
+  </ul>`;
+}
+
+function briefPanel(t, nar) {
+  const d = t.decision;
+  return `<div class="panel brief" data-reveal>
+    <p class="brief-lead">${esc(headline(t))}${d.verdict !== d.automated_verdict ? ` <span class="dim">On its own the engine would have chosen to ${esc(L.prose(d.automated_verdict, t))}.</span>` : ""}</p>
+    <div class="brief-grid">
+      <div><h3>What moved the risk</h3>${drivers(t)}</div>
+      <div><h3>What it checked about itself</h3>${selfChecks(t)}</div>
+    </div>
+    <details class="written"><summary><span>The full written explanation</span>
+      ${nar.grounding.grounded ? tag(`fact-checked: ${nar.grounding.numbers_checked} numbers match the record`, "good") : tag("failed the fact-check", "crit")}</summary>
+      <div class="narrative">${esc(nar.text)}</div>
+      <div class="row" style="margin-top:16px"><button class="btn ghost small" id="guard-test" type="button">Try to make it lie</button>
+        <span class="dim" style="font-size:13px">Plants invented facts in the explanation and runs the same fact-checker on it.</span></div>
+      <div id="guard-out"></div>
+    </details>
+  </div>`;
+}
+
+function bindBrief(t) {
+  const btn = $app.querySelector("#guard-test");
+  btn?.addEventListener("click", async () => {
+    busy(btn, "Planting lies…");
+    try {
+      const g = await api(`/decisions/${encodeURIComponent(t.trace_id)}/narrative/guard-test`);
+      const out = $app.querySelector("#guard-out");
+      out.innerHTML = `<div class="notice ${g.caught_all ? "" : "warn"}" style="margin-top:14px">
+        <b>${g.caught_all ? `All ${g.planted.length} planted lies were caught.` : "Some planted lies got through."}</b>
+        The checker rejects any text whose numbers, rules, sources or verdict are not in the sealed record, so the template is shown instead.
+        <div class="guard-cols"><div><h4>Planted</h4><ol>${g.planted.map(p => `<li><span class="dim">${esc(p.kind)}:</span> ${esc(p.sentence)}</li>`).join("")}</ol></div>
+        <div><h4>Caught</h4><ol>${g.report.issues.map(i => `<li>${esc(i)}</li>`).join("")}</ol></div></div></div>`;
+      if (hasGsap() && !reduced()) window.gsap.from(out.firstElementChild, { y: 10, autoAlpha: 0, duration: .5, ease: "expo.out" });
+    } catch (e) { $app.querySelector("#guard-out").innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    idle(btn);
+  });
+}
+
 // ------------------------------------------------------------------ trace
 async function tracePage(traceId, tab) {
   loadingView("Opening the decision record");
@@ -529,7 +624,7 @@ async function tracePage(traceId, tab) {
     ["evidence", "Evidence", t.evidence_used.length], ["reasoning", "Reasoning", t.reasoning_path.length],
     ["uncertainty", "Uncertainty"], ["conflicts", "Conflicts & gaps", t.conflicts.length + t.missing_information.length || null],
     ["policy", "Policy", t.policy_evaluations.filter(p => p.result !== "PASS" && p.result !== "NOT_APPLICABLE").length || null],
-    ["decision", "Decision"], ["outcome", "Outcome", out ? "✓" : null],
+    ["decision", "Decision"], ["outcome", "Outcome", out ? "✓" : null], ["record", "Machine record"],
   ];
   const first = tabs.some(([k]) => k === tab) ? tab : "evidence";
   $app.innerHTML = `<div class="page">
@@ -548,19 +643,18 @@ async function tracePage(traceId, tab) {
     </div>
   </div>
 
-  <div class="panel section" data-reveal style="margin-top:28px">
-    <div class="row"><h3>In plain English</h3><span class="spacer"></span>
-      ${nar.grounding.grounded ? tag(`✓ fact-checked · ${nar.grounding.numbers_checked} numbers verified against the record`, "good") : tag("✕ grounding failed", "crit")}${tag(esc(nar.method))}</div>
-    <div class="narrative" style="margin-top:14px">${esc(nar.text)}</div></div>
+  ${briefPanel(t, nar)}
 
   <div class="tabs" role="tablist">${tabs.map(([k, l, n]) => `<button role="tab" class="${k === first ? "active" : ""}" data-tab="${k}">${l}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div>
   <div id="stage" class="stage-panel"></div>
 
   <section class="section"><div class="section-head"><h2>Evidence graph</h2>
-    <p>How each source's facts flow into fields, features, policy rules and the verdict. Red edges show what was blamed once the outcome was known. Drag to explore, scroll to zoom.</p></div>
+    <p>How each source's facts flow into fields, features, policy rules and the verdict. Red edges show what was blamed once the outcome was known. Click a node to trace it; scroll to zoom.</p></div>
     <div class="legend">${Object.entries(GRAPH_COLORS).map(([k, c]) => `<span><i style="background:${c}"></i>${k}</span>`).join("")}</div>
     <div id="graph-note" class="dim" style="font-size:13px;margin:10px 0"></div>
-    <div id="graph"></div><div id="paths" style="margin-top:18px"></div></section>
+    <div class="graph-wrap"><div id="graph"></div><aside id="inspector" class="inspector" aria-live="polite">
+      <p class="dim">Click any node to see where it came from, what it fed, and its route to the verdict.</p></aside></div>
+    <div id="paths" style="margin-top:18px"></div></section>
 
   <section class="section"><div class="section-head"><h2>What if…?</h2>
     <p>Re-run this decision with evidence changed, a rule waived or thresholds moved. Hypothetical: nothing here is written to the ledger.</p></div>
@@ -585,17 +679,60 @@ async function tracePage(traceId, tab) {
   const show = k => {
     stage.innerHTML = STAGE_RENDER[k](t, cfg);
     bindOutcome(stage, t);
+    bindRecord(stage, t);
     if (hasGsap() && !reduced()) window.gsap.from(stage.children, { y: 12, autoAlpha: 0, duration: .5, ease: "expo.out", stagger: .04 });
   };
   $app.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
     $app.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("active", x === b)); show(b.dataset.tab);
   }));
   show(first);
+  bindBrief(t);
   drawGraph(t.trace_id);
   bindWhatIf(t, cfg);
 }
 
+// raw-record helpers: download, syntax-highlighted JSON, and re-hashing a ledger row in the browser
+function download(name, obj) {
+  const url = URL.createObjectURL(new Blob([typeof obj === "string" ? obj : JSON.stringify(obj, null, 2)], { type: "application/json" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+const jsonHtml = obj => esc(JSON.stringify(obj, null, 2)).replace(
+  /(&quot;(?:\\.|[^&]|&(?!quot;))*?&quot;)(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/gi,
+  (m, str, colon, lit, n) => str ? `<span class="${colon ? "jk" : "js"}">${str}</span>${colon || ""}` : lit ? `<span class="jl">${lit}</span>` : `<span class="jn">${n}</span>`);
+async function sha256hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function bindRecord(stage, t) {
+  const box = stage.querySelector("#record-seal");
+  if (!box) return;
+  stage.querySelector("#dl-trace").addEventListener("click", () => download(`${t.trace_id}.json`, t));
+  stage.querySelector("#dl-proof").addEventListener("click", async e => {
+    busy(e.currentTarget, "Preparing…");
+    try { download(`${t.trace_id}.proof.json`, await api(`/audit/proof/${encodeURIComponent(t.trace_id)}`)); } finally { idle(e.currentTarget); }
+  });
+  stage.querySelector("#copy-trace").addEventListener("click", async e => {
+    await navigator.clipboard.writeText(JSON.stringify(t, null, 2)); e.currentTarget.textContent = "Copied";
+  });
+  api(`/audit/proof/${encodeURIComponent(t.trace_id)}`).then(async p => {
+    const rows = await Promise.all(p.entries.map(async e => ({ ...e, mine: await sha256hex(e.prev_hash + e.payload) })));
+    box.innerHTML = `<div class="table-wrap"><table><thead><tr><th>Ledger entry</th><th>Kind</th><th>Previous hash</th><th>Hash recomputed in your browser</th><th>Matches the seal?</th></tr></thead><tbody>${
+      rows.map(e => `<tr><td class="num">#${int(e.seq)}</td><td>${human(e.entry_type)}</td><td class="mono dim">${esc(e.prev_hash.slice(0, 16))}…</td><td class="mono">${esc(e.mine.slice(0, 16))}…</td><td>${e.mine === e.hash ? tag("yes", "good") : tag("no", "crit")}</td></tr>`).join("")
+    }</tbody></table></div>
+    <p class="dim" style="font-size:13px;margin-top:10px">Signed checkpoint: ${int(p.checkpoint.entries)} entries, head <span class="mono">${esc(p.checkpoint.head.slice(0, 16))}…</span>, Ed25519 key <span class="mono">${esc(p.checkpoint.key_id)}</span>${p.checkpoint.ephemeral_key ? " (ephemeral)" : ""}. <a href="#/audit">Verify the whole chain →</a></p>`;
+  }).catch(e => { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+}
+
 const STAGE_RENDER = {
+  record: t => `<h3>Machine-readable record</h3><p>The exact <span class="mono">glassbox.trace/v1</span> document sealed into the ledger. Every field the website shows comes from here.</p>
+    <div class="row" style="margin-top:14px"><button class="btn small" id="dl-trace" type="button">Download the decision trace (.json)</button>
+      <button class="btn ghost small" id="dl-proof" type="button">Download its proof bundle</button><button class="btn ghost small" id="copy-trace" type="button">Copy JSON</button></div>
+    <h3 style="margin-top:24px">Its seal</h3><p>Your browser re-hashes this record's ledger rows right now, with no help from the server.</p>
+    <div id="record-seal" style="margin-top:12px"><p class="dim">Re-hashing…</p></div>
+    ${t.inputs_digest ? `<p class="dim" style="font-size:13px;margin-top:10px">Inputs digest (application + every provider record decided on): <span class="mono">${esc(t.inputs_digest)}</span></p>` : ""}
+    <pre class="json">${jsonHtml(t)}</pre>`,
   evidence: t => `<h3>Evidence used</h3><p>Every fact, where it came from, how fresh it was, how far that source is trusted, and how hard it pushed the risk model (log-odds).</p>
     <div class="table-wrap"><table><thead><tr><th>Field</th><th>Value</th><th>Source</th><th>Observed</th><th class="num">Trust</th><th>Role</th><th class="num">Model push</th></tr></thead><tbody>${
       t.evidence_used.map(e => `<tr><td class="mono">${esc(e.field)}</td><td>${val(e.value)}</td>
@@ -667,8 +804,10 @@ const STAGE_RENDER = {
     if (!o) {
       const isWeb = t.application_id.startsWith("WEB-");
       return `<h3>Post-decision outcome</h3><p>No outcome has been observed for this decision yet.</p>
-      ${isWeb ? `<p style="margin-top:14px">This applicant was built on the website, so there is no hidden truth to observe. Report what happened:</p>
-        <div class="row" style="margin-top:12px"><button class="btn ghost" data-outcome="false">Borrower repaid</button><button class="btn ghost" data-outcome="true">Borrower went 60+ days past due</button></div>`
+      ${isWeb ? `<p style="margin-top:14px">You built this applicant, so you decide what happened next. A default triggers an investigation, as it would at a lender: every document is re-verified, and any source caught misreporting is blamed and loses trust at the next learning update.</p>
+        <div id="inv-preview" style="margin-top:14px"><p class="dim">Checking what an investigation would find…</p></div>
+        <label class="chip" style="margin-top:14px;max-width:520px"><input type="checkbox" id="investigate" checked><span class="box"></span><span><b>Investigate the file</b><span class="muted">re-verify every document (an early-default review)</span></span></label>
+        <div class="row" style="margin-top:14px"><button class="btn ghost" data-outcome="false">Borrower repaid</button><button class="btn" data-outcome="true">Borrower went 60+ days past due</button></div>`
       : `<p style="margin-top:14px" class="muted">In the synthetic world the true outcome exists but is hidden from the engine. Observe it as the lender would: repayment, bureau shadow-tracking, or a human reviewer's result.</p>
         <button class="btn" style="margin-top:14px" data-outcome="sim">Observe the outcome</button>`}<div id="outcome-msg"></div>`;
     }
@@ -679,7 +818,7 @@ const STAGE_RENDER = {
       <dl class="kv" style="margin-top:16px"><dt>Observed</dt><dd>${esc(o.observed_at)} via ${human(o.observation)}</dd>
         <dt>Engine's call was</dt><dd>${c.automated_correct == null ? "not judgeable (outcome unobservable)" : c.automated_correct ? "right" : "<b>wrong</b>"}</dd>
         <dt>Predicted risk</dt><dd>${pct(c.predicted_risk)} · actual: ${o.bad_6m == null ? "unknown" : o.bad_6m ? "went bad" : "repaid"}</dd>
-        ${o.investigated ? `<dt>Investigation</dt><dd>${o.findings ? "file re-verified (early-default review / QC audit)" : "–"}</dd>` : ""}</dl>
+        ${o.investigated ? `<dt>Investigation</dt><dd>${o.findings ? ({ EARLY_DEFAULT_REVIEW: "early-default review: the whole file re-verified", QC_AUDIT: "quality-control audit: the whole file re-verified", VALUATION_RECHECK: "desk re-valuation by a second valuer" })[o.review] || "file re-verified (early-default review / QC audit)" : "–"}</dd>` : ""}</dl>
       ${a ? `<h3>Why was it wrong?</h3><p>Counterfactual replay: the engine re-ran the decision with one ingredient fixed at a time. Ingredients whose fix makes the decision right share the blame.</p>
         <div class="table-wrap"><table><thead><tr><th>Cause</th><th>Blamed node</th><th>Detail</th><th>Counterfactual verdict</th><th class="num">Share</th></tr></thead><tbody>${
           a.blame.map(b => `<tr><td>${tag(human(b.cause), "crit")}</td><td class="mono">${esc(b.node)}</td><td>${esc(b.detail)}</td><td>${verdict(b.counterfactual_verdict)}</td><td class="num">${pct(b.share, 0)}</td></tr>`).join("")
@@ -691,11 +830,21 @@ const STAGE_RENDER = {
 };
 
 function bindOutcome(stage, t) {
+  const prev = stage.querySelector("#inv-preview");
+  if (prev) api(`/decisions/${encodeURIComponent(t.trace_id)}/investigation`).then(inv => {
+    if (!inv.available) { prev.innerHTML = `<p class="dim">No investigation data is available for this applicant (it was built before the server last restarted).</p>`; return; }
+    const wrong = inv.audit.filter(a => !a.correct);
+    prev.innerHTML = `<div class="notice ${wrong.length ? "warn" : ""}">${wrong.length
+      ? `<b>An investigation would catch ${new Set(wrong.map(a => a.provider)).size} source${new Set(wrong.map(a => a.provider)).size > 1 ? "s" : ""} misreporting:</b>
+         <ul style="margin:8px 0 0;padding-left:18px">${wrong.map(a => `<li>${esc(L.provider(a.provider))} said ${esc(L.field(a.field).toLowerCase())} was ${val(a.claimed)}; the truth is ${val(a.true)}</li>`).join("")}</ul>`
+      : "<b>An investigation would find every document accurate.</b> If this loan goes bad, the blame will fall on the risk itself, not on a source."}</div>`;
+  }).catch(() => { prev.innerHTML = ""; });
   stage.querySelectorAll("[data-outcome]").forEach(b => b.addEventListener("click", async () => {
     busy(b, "Observing…");
     const v = b.dataset.outcome;
     try {
-      await api("/outcomes", { method: "POST", body: v === "sim" ? { trace_id: t.trace_id } : { trace_id: t.trace_id, bad_6m: v === "true" } });
+      const investigate = !!stage.querySelector("#investigate")?.checked;
+      await api("/outcomes", { method: "POST", body: v === "sim" ? { trace_id: t.trace_id } : { trace_id: t.trace_id, bad_6m: v === "true", investigate } });
       await tracePage(t.trace_id, "outcome");
       reveal($app);
       refreshChainPill();
@@ -762,17 +911,77 @@ async function drawGraph(traceId, full = false) {
     const edges = graph.edges.map(e => ({ from: e.source, to: e.target, arrows: { to: { enabled: true, scaleFactor: .5 } }, title: e.type,
       color: { color: EDGE_COLORS[e.type] || "#2a3342", highlight: "#9cc3ff", hover: "#9cc3ff" }, width: e.type === "BLAMED_FOR" ? 3 : 1,
       dashes: e.type === "CONTRADICTS" || e.type === "MISSING_FOR" }));
-    const start = () => new window.vis.Network(box, { nodes, edges }, {
-      layout: { hierarchical: { direction: "LR", sortMethod: "directed", levelSeparation: 190, nodeSpacing: 34 } },
-      physics: false, interaction: { hover: true, tooltipDelay: 120, zoomView: true }, edges: { smooth: { type: "cubicBezier", forceDirection: "horizontal" } },
-    });
+    const start = () => {
+      const net = new window.vis.Network(box, { nodes, edges }, {
+        layout: { hierarchical: { direction: "LR", sortMethod: "directed", levelSeparation: 190, nodeSpacing: 34 } },
+        physics: false, interaction: { hover: true, tooltipDelay: 120, zoomView: true, multiselect: true },
+        edges: { smooth: { type: "cubicBezier", forceDirection: "horizontal" } },
+      });
+      net.on("click", p => inspect(net, graph, p.nodes[0]));
+      onCleanup(() => net.destroy());
+    };
     if (window.vis) start(); else addEventListener("load", start, { once: true });
     $app.querySelector("#paths").innerHTML = influence_paths.length ? `<h3>Strongest influence paths</h3><div class="panel flush" style="margin-top:12px"><div class="table-wrap"><table><thead><tr><th>Provider</th><th>Fact</th><th>Feature</th><th class="num">Push on risk (log-odds)</th></tr></thead><tbody>${
       influence_paths.map(p => `<tr><td class="mono">${esc(p.provider)}</td><td class="mono">${esc(p.fact)}</td><td class="mono">${esc(p.feature)}</td><td class="num">${p.contribution > 0 ? "+" : ""}${p.contribution.toFixed(3)}</td></tr>`).join("")}</tbody></table></div></div>` : "";
   } catch (e) { box.innerHTML = `<p class="err" style="padding:20px">${esc(e.message)}</p>`; }
 }
 
+// Graph inspector: a node's attributes, its neighbours, and its whole route through to the verdict.
+function inspect(net, graph, id) {
+  const panel = $app.querySelector("#inspector");
+  if (!panel) return;
+  if (!id) { net.unselectAll(); panel.innerHTML = `<p class="dim">Click any node to see where it came from, what it fed, and its route to the verdict.</p>`; return; }
+  const byId = Object.fromEntries(graph.nodes.map(n => [n.id, n]));
+  // information flows source -> fact, although the stored edge reads fact EXTRACTED_FROM source;
+  // blame edges point back at the outcome, so they are not part of the forward route
+  const flow = graph.edges.filter(e => e.type !== "BLAMED_FOR").map(e => e.type === "EXTRACTED_FROM" ? { ...e, source: e.target, target: e.source } : e);
+  const walk = (start, dir) => {
+    const seen = new Set([start]), queue = [start];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const e of flow) {
+        const nxt = dir === "down" ? (e.source === cur ? e.target : null) : (e.target === cur ? e.source : null);
+        if (nxt && !seen.has(nxt)) { seen.add(nxt); queue.push(nxt); }
+      }
+    }
+    return seen;
+  };
+  const route = new Set([...walk(id, "down"), ...walk(id, "up")]);
+  net.selectNodes([...route], true);
+  const n = byId[id];
+  const skip = new Set(["id", "label", "type"]);
+  const fmt = v => v == null ? "–" : typeof v === "number" ? (Math.abs(v) < 1 && v % 1 ? v.toFixed(3) : int(v)) : typeof v === "object" ? esc(JSON.stringify(v)) : esc(String(v));
+  const rows = Object.entries(n).filter(([k, v]) => !skip.has(k) && v !== "" && v != null).slice(0, 14);
+  const all = [...flow, ...graph.edges.filter(e => e.type === "BLAMED_FOR")];
+  const out = all.filter(e => e.source === id), inn = all.filter(e => e.target === id);
+  const EDGE_WORDS = { EXTRACTED_FROM: "supplies", SUPPORTS: "supports", CONTRADICTS: "contradicts", SCORES: "scores", DERIVES: "derives",
+    INVOLVED_IN: "involved in", PENALISES: "penalises", MISSING_FOR: "missing for", EVALUATES: "evaluated by", CONSTRAINS: "constrains",
+    INFORMS: "informs", OBSERVED_AS: "observed as", BLAMED_FOR: "blamed for" };
+  const link = e => { const o = byId[e.source === id ? e.target : e.source]; return `<li><span class="tag ${e.type === "BLAMED_FOR" ? "crit" : ""}">${EDGE_WORDS[e.type] || human(e.type)}</span> ${esc(String(o?.label || o?.id || "").replace(/\n/g, " "))}</li>`; };
+  panel.innerHTML = `<span class="label">${esc(n.type)}</span>
+    <h3 style="margin-top:4px">${esc(String(n.label || n.id).replace(/\n/g, " "))}</h3>
+    <dl class="kv" style="margin-top:12px">${rows.map(([k, v]) => `<dt>${esc(L.field(k))}</dt><dd>${fmt(v)}</dd>`).join("")}</dl>
+    ${inn.length ? `<h4>Fed by</h4><ul class="links">${inn.slice(0, 8).map(link).join("")}</ul>` : ""}
+    ${out.length ? `<h4>Feeds</h4><ul class="links">${out.slice(0, 8).map(link).join("")}</ul>` : ""}
+    <p class="dim" style="font-size:12.5px;margin-top:12px">${route.size - 1} other nodes on its route are highlighted.</p>`;
+}
+
 // ------------------------------------------------------------------ learning
+function recCards(recs, linkable) {
+  if (!recs?.length) return `<p class="muted" style="margin-top:12px">None yet${linkable ? ": observe outcomes on decision pages, then run a learning update." : "."}</p>`;
+  return recs.map(r => `<div style="padding:14px 0;border-bottom:1px solid var(--rule)"><div class="row"><b>${esc(human(r.rule.replace(/^(rule|config):/, "").replace(/^P\d{3}_/, "")).replace(/\bfoir\b/i, "FOIR").replace(/\bltv\b/i, "LTV"))}</b>${tag(L.cause(r.cause), "warn")}${tag(`${r.cases} cases`)}${tag(human(r.status || "PENDING_HUMAN_APPROVAL"), "glass")}</div>
+    <div class="muted" style="font-size:13.5px;margin-top:6px">${esc(L.prose(r.recommendation))}</div>
+    ${r.example_traces?.length ? `<div class="dim" style="font-size:12.5px;margin-top:8px">Evidence: ${r.example_traces.map(id => linkable ? `<a class="mono" href="#/trace/${encodeURIComponent(id)}">${esc(id)}</a>` : `<span class="mono">${esc(id)}</span>`).join(" · ")}${linkable ? "" : " <span>(replay ledger)</span>"}</div>` : ""}</div>`).join("");
+}
+
+function guardTable(g) {
+  const rows = Object.entries(g || {});
+  if (!rows.length) return `<p class="muted" style="padding:0 20px 20px">No learned confidence model yet, so nothing can be lifted: every call below the floor goes to a human.</p>`;
+  return `<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Segment</th><th class="num">Lifted calls</th><th class="num">Their error</th><th class="num">Error above floor</th><th>Lift allowed</th></tr></thead><tbody>${
+    rows.map(([k, v]) => `<tr><td>${esc(k.split("/").map(x => human(x)).join(" · "))}</td><td class="num">${int(v.n_lifted)}</td><td class="num">${pct(v.lifted_error, 1)}</td><td class="num">${pct(v.automated_error, 1)}</td><td>${v.allowed ? tag("yes", "good") : tag(v.n_lifted < 30 ? "not enough evidence" : "not proven", "warn")}</td></tr>`).join("")
+  }</tbody></table></div>`;
+}
+
 async function learningPage() {
   loadingView();
   const [replay, metrics] = await Promise.all([api("/learning/replay"), api("/learning/metrics")]);
@@ -790,10 +999,10 @@ async function learningPage() {
   const live = metrics.live;
   $app.innerHTML = `<div class="page">
   <div class="page-head"><div><h1 class="display" id="ph">Learning from outcomes.</h1>
-    <p class="lead">An 18-month replay of the live application stream. Outcomes arrive months after each decision (repayment, bureau shadow-tracking of declined applicants, human-review results, early-default reviews, a 10% QC audit) and are fed back. The <b>static</b> engine is the day-one engine, frozen. <b>GlassBox</b> runs its learning loop. Both see the same applications and outcomes.</p></div></div>
+    <p class="lead">An 18-month replay of the live application stream. Outcomes arrive months after each decision (repayment, bureau shadow-tracking of declined applicants, human-review results, early-default reviews, a 10% QC audit, desk re-valuations of home loans) and are fed back. The <b>static</b> engine is the day-one engine, frozen. <b>GlassBox</b> runs its learning loop. Both see the same applications and outcomes.</p></div></div>
 
   <div class="grid g4">
-    ${[["Net value per 1,000 applications", `₹${after.LEARNING.value_per_1000_apps_lakh.toFixed(1)}L`, `static ₹${after.STATIC.value_per_1000_apps_lakh.toFixed(1)}L`],
+    ${[["Lost on bad auto-approvals", `₹${after.LEARNING.loss_on_bad_auto_approvals_lakh.toFixed(1)}L`, `static ₹${after.STATIC.loss_on_bad_auto_approvals_lakh.toFixed(1)}L`],
        ["Confidence calibration error", after.LEARNING.confidence_ece.toFixed(3), `static ${after.STATIC.confidence_ece.toFixed(3)}`],
        ["Source-trust error vs truth", h.source_trust_mae_final.LEARNING.toFixed(3), `static ${h.source_trust_mae_final.STATIC.toFixed(3)}`],
        ["Escalations that caught a mistake", pct(after.LEARNING.escalation_precision), `static ${pct(after.STATIC.escalation_precision)}`]]
@@ -816,14 +1025,20 @@ async function learningPage() {
 
   <section class="section grid g2">
     <div class="panel" data-reveal><h3>Why were wrong decisions wrong?</h3><p class="dim" style="font-size:13px;margin-top:4px">Error attribution over the whole replay, in decision-equivalents of blame.</p><div id="c-causes" style="margin-top:14px"></div></div>
-    <div class="panel" data-reveal><h3>Policy changes the self-audit recommends</h3><p class="dim" style="font-size:13px;margin-top:4px">Raised for a human credit committee, never applied automatically.</p>
-      ${(s.policy_recommendations || []).map(r => `<div style="padding:14px 0;border-bottom:1px solid var(--rule)"><div class="row"><b class="mono">${esc(r.rule.replace(/^(rule|config):/, ""))}</b>${tag(human(r.cause), "warn")}${tag(`${r.cases} cases`)}${tag(human(r.status || "PENDING_HUMAN_APPROVAL"), "glass")}</div><div class="muted" style="font-size:13.5px;margin-top:6px">${esc(r.recommendation)}</div></div>`).join("") || `<p class="muted">None.</p>`}</div>
+    <div class="panel" data-reveal><h3>Policy changes the self-audit recommends</h3><p class="dim" style="font-size:13px;margin-top:4px">Raised for a human credit committee, never applied automatically. Each one cites the decisions that justify it.</p>
+      ${recCards(s.policy_recommendations, false)}</div>
+  </section>
+
+  <section class="section grid g2">
+    <div class="panel" data-reveal><div class="chart-title">Does stated confidence mean what it says?</div><div class="chart-sub">Reliability diagram over the whole replay: of the decisions stated at each confidence level, the share that turned out right. On the dashed diagonal, confidence is exactly honest.</div><div id="c-rel"></div></div>
+    <div class="panel flush" data-reveal><div style="padding:20px 20px 0"><h3>Where learning may take the human out of the loop</h3><p class="dim" style="font-size:13px;margin-top:4px">Learning can lift a credit call's confidence over the ${pct(live.automation_floor ?? 0.85, 0)} automation floor. The guard only lets that lift stand where lifted calls have proven as accurate as calls that cleared the floor on their own (within 2 points, at least 30 cases), and never on a file with red flags. Everywhere else the call goes to a human, with its confidence left honest.</p></div>
+      ${guardTable(Object.keys(live.automation_guard || {}).length ? live.automation_guard : s.automation_guard_final)}<p class="dim" style="font-size:12.5px;padding:10px 20px 18px">${Object.keys(live.automation_guard || {}).length ? "This site's live confidence model." : "From the replay's final confidence model; this site's own appears after its next learning update."}</p></div>
   </section>
 
   <section class="section"><div class="section-head"><h2>Headline numbers</h2></div><div class="panel flush" data-reveal><div class="table-wrap"><table><thead><tr><th>Metric</th><th class="num">Static, all months</th><th class="num">Learning, all months</th><th class="num">Static, ${human(afterKey)}</th><th class="num">Learning, ${human(afterKey)}</th></tr></thead><tbody>${
     rows.map(([k, l, f]) => `<tr><td>${l}</td><td class="num">${f(h.all_months.STATIC[k])}</td><td class="num"><b>${f(h.all_months.LEARNING[k])}</b></td><td class="num">${f(h[afterKey].STATIC[k])}</td><td class="num"><b>${f(h[afterKey].LEARNING[k])}</b></td></tr>`).join("")
   }</tbody></table></div></div>
-  <p class="dim" style="font-size:13px;margin-top:10px">Trade-off, stated plainly: the learning engine approves more applicants on its own, so it also books more bad loans in absolute terms. The extra good loans more than pay for them.</p></section>
+  <p class="dim" style="font-size:13px;margin-top:10px">Stated plainly: both engines approve about the same share of applicants on their own, and month-to-month net value moves with a few large loans. What learning buys is cheaper mistakes on what it automates, confidence that means what it says, and trust that follows the sources that went bad.</p></section>
 
   <section class="section"><div class="section-head"><h2>This website's own learning state</h2>
     <p>The engine behind this site has learned from ${int(live.outcomes_received)} outcomes over ${live.learning_updates} updates. Every update is written to the audit ledger.</p>
@@ -836,7 +1051,9 @@ async function learningPage() {
         <dt>Engine accuracy (judged outcomes)</dt><dd>${live.automated_accuracy == null ? "–" : pct(live.automated_accuracy)}</dd><dt>Errors attributed</dt><dd>${live.attributions}</dd></dl></div>
         <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Segment</th><th class="num">Outcomes</th><th class="num">Predicted</th><th class="num">Observed</th><th class="num">Logit shift</th></tr></thead><tbody>${
           Object.entries(live.segment_overlay).map(([k, v]) => `<tr><td class="mono">${esc(k)}</td><td class="num">${v.n}</td><td class="num">${pct(v.mean_predicted_risk)}</td><td class="num">${pct(v.observed_bad_rate)}</td><td class="num">${v.shift ? (v.shift > 0 ? "+" : "") + v.shift.toFixed(2) : "–"}</td></tr>`).join("")}</tbody></table></div></div>
-    </div></section></div>`;
+    </div>
+    <div class="panel" style="margin-top:16px" data-reveal><h3>Recommendations from this site's own outcomes</h3><p class="dim" style="font-size:13px;margin-top:4px">Same self-audit, run on the outcomes fed back here. Open a cited decision to see why.</p>
+      ${recCards(live.policy_recommendations, true)}</div></section></div>`;
 
   splitRise($app.querySelector("#ph"));
   $app.querySelectorAll("[data-odo]").forEach(el => odometer(el, el.dataset.odo, { scroll: true }));
@@ -859,6 +1076,14 @@ async function learningPage() {
                { name: "Hidden truth", label: "truth", color: "var(--series-2)", dashed: true, values: tv.map((r, i) => ({ x: r.x, y: i ? (r.y + tv[i - 1].y) / 2 : r.y })) }],
       ariaLabel: `${p} learned trust vs hidden truth` });
   }
+  const rel = replay.reliability || [], relArm = (arm, name, label, color) => ({ name, label, color,
+    values: rel.filter(r => r.arm === arm).map(r => ({ x: (r.bin + 0.5) / 10, y: r.accuracy })) });
+  if (rel.length) lineChart($app.querySelector("#c-rel"), { xLabel: "stated confidence", height: 260, yMin: 0, yMax: 1, format: v => pct(v, 0),
+    xFormat: x => `${Math.round((x - 0.05) * 100)}–${Math.round((x + 0.05) * 100)}%`,
+    series: [relArm("LEARNING", "GlassBox (learning)", "learning", "var(--series-1)"), relArm("STATIC", "Static pipeline", "static", "var(--series-2)"),
+      { name: "Perfectly honest", label: "honest", color: "var(--soft)", dashed: true, values: Array.from({ length: 10 }, (_, b) => ({ x: (b + 0.5) / 10, y: (b + 0.5) / 10 })) }],
+    ariaLabel: "reliability diagram: accuracy against stated confidence" });
+  else $app.querySelector("#c-rel").innerHTML = `<p class="muted">Run <code>make replay</code> to produce the reliability table.</p>`;
   const causes = Object.entries(s.attribution_causes_learning_arm).sort((a, b) => b[1] - a[1]);
   const total = causes.reduce((a, [, v]) => a + v, 0);
   barChart($app.querySelector("#c-causes"), { items: causes.map(([k, v]) => ({ label: human(k), value: v, note: `${pct(v / total, 0)} of all blame` })), format: v => v.toFixed(0), ariaLabel: "error attribution by cause" });
@@ -889,6 +1114,13 @@ async function auditPage() {
     <div class="panel spot stat" data-reveal><span class="label">Entries</span><div class="fig" data-odo="${int(stats.traces + stats.outcomes + stats.learning_updates)}"></div><div class="sub">${int(stats.traces)} decisions · ${int(stats.outcomes)} outcomes · ${stats.learning_updates} learning updates</div></div>
     <div class="panel spot stat" data-reveal><span class="label">Chain head</span><div class="hash" id="head" style="margin-top:10px;word-break:break-all;font-size:13px;color:var(--glass)">${esc(v.head || "–")}</div><div class="sub">publish this one value to anchor the whole history</div></div>
   </div>
+  <div class="panel section verify" data-reveal style="margin-top:16px">
+    <div class="verify-head"><div><h3>Verify it yourself, without trusting us</h3>
+      <p class="muted" style="margin-top:6px">Your browser downloads every entry, re-hashes all of them, checks the Ed25519 signature on the server's latest checkpoint, and compares it with every checkpoint this browser has verified before. If the history were ever rewritten, a head you once verified would be missing.</p></div>
+      <button class="btn" id="verify-me" data-magnet>Verify the whole ledger here</button></div>
+    <div class="vprog" hidden><i></i></div><div id="verify-out"></div>
+    <p class="dim" style="font-size:13px;margin-top:12px">Or offline, with no GlassBox code: <code>python scripts/verify_ledger.py ${esc(API || location.origin)}</code></p>
+  </div>
   <div class="panel section" data-reveal style="margin-top:16px">
     <div class="row"><h3>Try to tamper with it</h3><span class="spacer"></span><button class="btn danger" id="tamper">Flip a past decision</button><button class="btn ghost" id="reverify">Re-verify the real ledger</button></div>
     <p class="muted" style="margin-top:8px">Copies the ledger into memory, silently flips one past decision's verdict, then runs verification on the copy. The real ledger is never touched.</p>
@@ -901,6 +1133,7 @@ async function auditPage() {
   $app.querySelectorAll("[data-odo]").forEach(el => odometer(el, el.dataset.odo));
   $app.querySelectorAll("tr[data-id]").forEach(tr => tr.addEventListener("click", () => go(`#/trace/${encodeURIComponent(tr.dataset.id)}`)));
   chainWidget($app.querySelector("#chain"), entries.slice(-8), $app.querySelector("#tamper"), $app.querySelector("#tamper-out"), $app.querySelector("#tamper-status"));
+  bindVerify();
   $app.querySelector("#reverify").addEventListener("click", async e => {
     const btn = e.currentTarget;
     busy(btn, "Verifying…");
@@ -913,6 +1146,36 @@ async function auditPage() {
   });
 }
 
+function bindVerify() {
+  const btn = $app.querySelector("#verify-me"), out = $app.querySelector("#verify-out"), bar = $app.querySelector(".vprog");
+  const prior = witnesses();
+  if (prior.length) out.innerHTML = `<p class="dim" style="margin-top:12px;font-size:13px">This browser has witnessed ${prior.length} checkpoint${prior.length > 1 ? "s" : ""} before, the latest on ${esc(new Date(prior.at(-1).seen).toLocaleString())}.</p>`;
+  btn.addEventListener("click", async () => {
+    busy(btn, "Verifying…");
+    bar.hidden = false;
+    const fill = bar.querySelector("i");
+    try {
+      const r = await verifyLedger(API, (n, total) => { fill.style.width = `${Math.min(100, n / total * 100).toFixed(1)}%`; btn.innerHTML = `Re-hashing ${int(n)} / ${int(total)}`; });
+      const ok = !r.broken && r.throughHead && r.signature !== "invalid";
+      const rewritten = r.history.filter(h => h.status === "rewritten"), consistent = r.history.filter(h => h.status === "consistent");
+      const item = (state, text) => `<li class="ck ${state}"><i aria-hidden="true"></i><div><span>${text}</span></div></li>`;
+      out.innerHTML = `<ul class="checks" style="margin-top:16px">
+        ${item(r.signature === "valid" ? "ok" : r.signature === "unsupported" ? "warn" : "bad", r.signature === "valid"
+          ? `Signature on the checkpoint is valid: Ed25519 key <span class="mono">${esc(r.checkpoint.key_id)}</span>${r.checkpoint.ephemeral_key ? " (an ephemeral key: this server was started without a fixed signing secret)" : ""}`
+          : r.signature === "unsupported" ? "This browser cannot check Ed25519 signatures (the chain itself is still verified below)" : "The checkpoint signature is INVALID")}
+        ${item(r.broken ? "bad" : "ok", r.broken ? `Broken at entry #${int(r.broken.seq)}: ${esc(r.broken.reason)}` : `${int(r.entries)} entries re-hashed in your browser in ${(r.ms / 1000).toFixed(1)} s: every link intact`)}
+        ${item(r.throughHead ? "ok" : "bad", r.throughHead ? `The chain passes exactly through the signed head <span class="mono">${esc(r.checkpoint.head.slice(0, 16))}…</span>` : "The chain does NOT pass through the signed head")}
+        ${item(rewritten.length ? "bad" : "ok", rewritten.length
+          ? `History rewritten: ${rewritten.length} head${rewritten.length > 1 ? "s" : ""} this browser verified before ${rewritten.length > 1 ? "are" : "is"} no longer in the ledger. (On this free demo server the database is not persistent, so a redeploy starts a fresh ledger; in production this is exactly the alarm you want.)`
+          : consistent.length ? `Consistent with all ${consistent.length} checkpoint${consistent.length > 1 ? "s" : ""} this browser verified before` : "First visit: this checkpoint is now saved in your browser as a witness")}
+      </ul>${ok ? `<div class="notice ok" style="margin-top:12px">Verified independently: nothing in this ledger was edited after it was sealed.</div>` : ""}`;
+      if (hasGsap() && !reduced()) window.gsap.from(out.querySelectorAll("li"), { y: 10, autoAlpha: 0, duration: .5, stagger: .12, ease: "expo.out" });
+    } catch (e) { out.innerHTML = `<p class="err" style="margin-top:12px">${esc(e.message)}</p>`; }
+    idle(btn);
+    setTimeout(() => { bar.hidden = true; }, 600);
+  });
+}
+
 // ------------------------------------------------------------------ api
 function apiPage() {
   const eps = [
@@ -922,6 +1185,11 @@ function apiPage() {
     ["GET", "/decisions/{trace_id}/graph", "Evidence graph as node-link JSON (or ?format=html) plus the strongest influence paths."],
     ["GET", "/decisions/{trace_id}/narrative", "Plain-English explanation, grounded against the trace (?llm=true for an optional Claude rewrite, still guarded)."],
     ["POST", "/decisions/{trace_id}/what-if", "Re-run with evidence overrides, waivers or moved thresholds. Never written to the ledger."],
+    ["GET", "/decisions/{trace_id}/investigation", "What re-verifying the file would establish, and which providers' claims it contradicts."],
+    ["GET", "/decisions/{trace_id}/narrative/guard-test", "Plants lies in the explanation and shows the grounding guard catching each one."],
+    ["GET", "/audit/checkpoint", "Ed25519-signed statement of the chain head. Keep it: a later ledger that lacks this head was rewritten."],
+    ["GET", "/audit/export", "Every ledger entry as JSON lines, exactly as hashed, for independent verification."],
+    ["GET", "/audit/proof/{trace_id}", "Self-contained proof bundle for one decision: raw hashed rows and a signed checkpoint."],
     ["GET", "/decisions/field", "Every decision on record with risk, confidence, outcome and blamed cause (the landing page's ledger field)."],
     ["POST", "/outcomes", "Feed back what happened: compares predicted vs actual, attributes errors, queues learning."],
     ["POST", "/learning/update", "Run a learning cycle: source trust, segment overlay, confidence model, policy recommendations."],
