@@ -27,6 +27,7 @@ class ApplicantSpec(BaseModel):
     city_tier: int = Field(1, ge=1, le=3)
     declared_monthly_income: float = Field(90000, gt=0)
     existing_emi: float = Field(8000, ge=0)
+    hidden_emi: float = Field(0, ge=0, description="EMIs the applicant leaves off the form; the bureau and bank still see them")
     # evidence the lender receives (None = source not available)
     bureau_score: Optional[int] = Field(760, ge=300, le=900)
     bureau_provider: str = "bureau_alpha"
@@ -55,7 +56,7 @@ def investigation_findings(spec: ApplicantSpec, records: list[dict[str, Any]]) -
     s = spec
     income = s.true_monthly_income or (s.bank_inflow if s.bank_inflow is not None and s.bank_statement
                                        else s.declared_monthly_income)
-    f: dict[str, Any] = {"monthly_income": float(income), "existing_emi": float(s.existing_emi),
+    f: dict[str, Any] = {"monthly_income": float(income), "existing_emi": float(s.existing_emi + s.hidden_emi),
                          "bounce_count_6m": int(s.bounce_count_6m),
                          "employment_confirmed": True if s.employer_confirmed is None else bool(s.employer_confirmed),
                          "identity_verified": True if s.kyc_verified is None else bool(s.kyc_verified)}
@@ -102,13 +103,13 @@ def compose(spec: ApplicantSpec) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     else:
         records.append(rec("credit_bureau", s.bureau_provider, {
             "bureau_score": s.bureau_score, "dpd_events_12m": s.dpd_events_12m,
-            "reported_existing_emi": s.existing_emi, "enquiries_6m": s.enquiries_6m,
-            "active_loans": 1 if s.existing_emi else 0}))
+            "reported_existing_emi": s.existing_emi + s.hidden_emi, "enquiries_6m": s.enquiries_6m,
+            "active_loans": (1 if s.existing_emi else 0) + (1 if s.hidden_emi else 0)}))
 
     if s.bank_statement:
         records.append(rec("bank_statement", "aa_gateway_1", {
             "avg_monthly_inflow": s.bank_inflow if s.bank_inflow is not None else s.declared_monthly_income * 1.02,
-            "emi_debits_monthly": s.existing_emi, "bounce_count_6m": s.bounce_count_6m, "months_covered": 6}))
+            "emi_debits_monthly": s.existing_emi + s.hidden_emi, "bounce_count_6m": s.bounce_count_6m, "months_covered": 6}))
     else:
         records.append(rec("bank_statement", "aa_gateway_1", {"reason": "CONSENT_NOT_GRANTED"}, "NOT_AVAILABLE"))
 

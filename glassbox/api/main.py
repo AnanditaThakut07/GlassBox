@@ -129,6 +129,13 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
         svc().register_truth(a["application_id"], investigation_findings(spec, recs))
         return decide(DecisionRequest(application=a, records=recs))
 
+    @app.post("/applicants/preview")
+    def applicant_preview(spec: ApplicantSpec) -> dict[str, Any]:
+        """Decide a built applicant without sealing it: what the engine would do. Never written to the ledger."""
+        a, recs = compose(spec)
+        tr = guard(svc().preview, a, recs)
+        return {"hypothetical": True, "verdict": tr.decision.verdict.value, "trace": tr.model_dump(mode="json")}
+
     @app.get("/demo/cases")
     def demo_cases():
         return svc().demo_cases()

@@ -196,3 +196,13 @@ def test_engine_refers_a_lift_the_guard_blocks(risk_model):
     assert t.decision.automated_verdict.extends_credit
     assert t.decision.verdict == Verdict.ESCALATE_TO_HUMAN and t.decision.decision_confidence == 0.97
     assert "track record" in t.decision.escalation_reason
+
+
+def test_applicant_preview_decides_without_recording(client):
+    c, _ = client
+    before = c.get("/health").json()["ledger_entries"]
+    r = c.post("/applicants/preview", json={"declared_monthly_income": 90000, "bank_statement": False})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["hypothetical"] is True and body["trace"]["decision"]["verdict"] == body["verdict"]
+    assert c.get("/health").json()["ledger_entries"] == before

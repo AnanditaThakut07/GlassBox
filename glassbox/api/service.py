@@ -114,6 +114,10 @@ class GlassBoxService:
             return trace
         return self.get_trace(trace.trace_id)
 
+    def preview(self, application: dict[str, Any], records: list[dict[str, Any]]) -> DecisionTrace:
+        """Decide without recording: for live, interactive exploration. Nothing is written to the ledger."""
+        return self.engine.decide(application, records)
+
     def get_trace(self, trace_id: str) -> DecisionTrace:
         tr = self.ledger.get_trace(trace_id)
         if tr is None:
