@@ -1,6 +1,9 @@
 // The ledger field: every decision on record is a cell, placed by risk (x) and decision confidence (y).
 // Cells drop in in ledger order; a verification scan sweeps across like verify_chain() re-hashing;
 // decisions whose outcomes proved the engine wrong glow red. Hover to read one, click to open it.
+// It is alive without being decorative: points breathe slightly, a lens under the cursor spreads
+// dense clusters apart so single decisions can be picked, and every few seconds one decision is
+// re-sealed with its id, the way the ledger keeps re-verifying itself.
 
 const WRONG = new Set(["FALSE_APPROVE", "FALSE_REJECT", "HUMAN_MISS"]);
 const COL = {
@@ -49,7 +52,7 @@ export function createField(container, data, { thresholds, onPick, onHover, redu
     const el = (now - t0) / 1000;
     ctx.clearRect(0, 0, W, H);
     // guides: policy thresholds as geometry
-    ctx.font = "11.5px Geist, system-ui, sans-serif";
+    ctx.font = '11.5px "IBM Plex Sans", system-ui, sans-serif';
     ctx.lineWidth = 1;
     ctx.strokeStyle = COL.rule; ctx.fillStyle = COL.dim;
     for (const c of [cMin, (cMin + 1) / 2, 1]) {
@@ -89,32 +92,65 @@ export function createField(container, data, { thresholds, onPick, onHover, redu
       ctx.fillStyle = grad; ctx.fillRect(scanX - 90, m.t - 6, 90, H - m.t - m.b + 6);
       ctx.fillStyle = rgba(COL.glass, .7); ctx.fillRect(scanX, m.t - 6, 1, H - m.t - m.b + 6);
     }
+    // lens and breathing
+    lensA += ((mouse ? 1 : 0) - lensA) * .12;
+    const R = W < 600 ? 80 : 120;
+    const disp = p => {
+      let x = p.x, y = p.y;
+      if (!reduced) { x += Math.sin(el * .7 + p.j1 * 40) * 1.1; y += Math.cos(el * .6 + p.j2 * 40) * 1.1; }
+      if (lensA > .01 && mouse) {
+        const dx = x - mouse.x, dy = y - mouse.y, d = Math.hypot(dx, dy);
+        if (d < R && d > .01) { const f = Math.pow(1 - d / R, 2) * 16 * lensA; x += dx / d * f; y += dy / d * f; p.lens = 1 - d / R; return [x, y]; }
+      }
+      p.lens = 0; return [x, y];
+    };
+    if (mouse && lensA > .01) {
+      ctx.strokeStyle = rgba(COL.glass, .18 * lensA); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(mouse.x, mouse.y, R, 0, Math.PI * 2); ctx.stroke();
+    }
     // cells
     for (const p of drawOrder) {
       const appear = reduced ? 1 : Math.min(1, Math.max(0, (el - p.order * intro) / .5));
       if (appear <= 0) continue;
       const e = 1 - Math.pow(1 - appear, 3);
-      const y = p.y - (1 - e) * 14;
-      const d = scanX - p.x;
+      const [px, py] = disp(p); p.dx = px; p.dy = py;
+      const y = py - (1 - e) * 14;
+      const d = scanX - px;
       const lit = d >= 0 && d < 70 ? 1 - d / 70 : 0;
       let c = COL[p.state], a = p.state === "pending" ? .38 : p.state === "right" ? .5 : .95, s = p.state === "wrong" ? 4 : 3;
       if (lit > 0 && p.state !== "wrong") { c = COL.glass; a = Math.max(a, .35 + .6 * lit); }
+      if (p.lens > 0) { a = Math.min(1, a + p.lens * .5); s += p.lens * 1.5; }
       ctx.fillStyle = rgba(c, a * e);
-      ctx.fillRect(p.x - s / 2, y - s / 2, s, s);
+      ctx.fillRect(px - s / 2, y - s / 2, s, s);
       if (p.state === "wrong" && !reduced) {
         const pulse = (Math.sin(el * 2.2 + p.j1 * 9) + 1) / 2;
         ctx.strokeStyle = rgba(COL.wrong, .12 + .25 * pulse * e);
-        ctx.beginPath(); ctx.arc(p.x, y, 5 + pulse * 3, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(px, y, 5 + pulse * 3, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    // a decision is re-sealed every 3.2 s: ring out from it and print its id
+    if (!reduced && el > intro + .6) {
+      const k = Math.floor((el - intro) / 3.2), ph = ((el - intro) % 3.2) / 3.2;
+      if (k !== sealK) { sealK = k; sealP = pts[(Math.random() * pts.length) | 0]; }
+      if (sealP && ph < .55) {
+        const q = ph / .55, ease = 1 - Math.pow(1 - q, 3), x = sealP.dx ?? sealP.x, y = sealP.dy ?? sealP.y;
+        ctx.strokeStyle = rgba(COL.glass, .7 * (1 - q)); ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(x, y, 4 + ease * 26, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = rgba(COL.glass, 1 - q); ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+        ctx.font = '500 11px "IBM Plex Mono", ui-monospace, monospace';
+        ctx.textAlign = x > W - 200 ? "right" : "left";
+        ctx.fillStyle = rgba([238, 235, 229], .85 * Math.min(1, (1 - q) * 2));
+        ctx.fillText(`sealed ${sealP.id.slice(0, 15)}`, x + (x > W - 200 ? -12 : 12), y - 10);
       }
     }
     if (hover) {
-      ctx.strokeStyle = "#eceff3"; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(hover.x, hover.y, 7, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "#eeebe5"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(hover.dx ?? hover.x, hover.dy ?? hover.y, 7, 0, Math.PI * 2); ctx.stroke();
     }
     if (!reduced && running) raf = requestAnimationFrame(frame);
   }
 
-  let start = null, raf = 0, running = false, hover = null;
+  let start = null, raf = 0, running = false, hover = null, mouse = null, lensA = 0, sealK = -1, sealP = null;
   const play = () => { if (running) return; running = true; raf = requestAnimationFrame(t => { start ??= t; frame(t); }); };
   const pause = () => { running = false; cancelAnimationFrame(raf); };
   const ro = new ResizeObserver(() => { layout(); if (!running) frame(performance.now()); });
@@ -127,16 +163,18 @@ export function createField(container, data, { thresholds, onPick, onHover, redu
     const r = canvas.getBoundingClientRect();
     const x = e.clientX - r.left, y = e.clientY - r.top;
     let best = null, bd = 100;
-    for (const p of pts) { const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < bd) { bd = d; best = p; } }
+    for (const p of pts) { const d = ((p.dx ?? p.x) - x) ** 2 + ((p.dy ?? p.y) - y) ** 2; if (d < bd) { bd = d; best = p; } }
     return best;
   };
   canvas.addEventListener("pointermove", e => {
+    const r = canvas.getBoundingClientRect();
+    mouse = { x: e.clientX - r.left, y: e.clientY - r.top };
     hover = pick(e);
     canvas.style.cursor = hover ? "pointer" : "crosshair";
     onHover?.(hover, e);
     if (reduced) frame(performance.now());
   });
-  canvas.addEventListener("pointerleave", () => { hover = null; onHover?.(null); if (reduced) frame(performance.now()); });
+  canvas.addEventListener("pointerleave", () => { hover = null; mouse = null; onHover?.(null); if (reduced) frame(performance.now()); });
   canvas.addEventListener("click", e => { const p = pick(e); if (p) onPick?.(p); });
 
   const counts = { total: pts.length, wrong: pts.filter(p => p.state === "wrong").length,

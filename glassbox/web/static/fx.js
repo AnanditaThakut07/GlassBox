@@ -35,16 +35,11 @@ export const refresh = () => hasGsap() && ST.refresh();
 
 /** Staggered rise for every [data-reveal] element under root, batched as they scroll into view. */
 export function reveal(root) {
+  // Only the landing hero gets an entrance; everything else is simply there (no fade-in on scroll).
   if (!hasGsap() || reduced()) return;
-  const els = [...root.querySelectorAll("[data-reveal]")];
+  const els = [...root.querySelectorAll(".hero [data-reveal]")];
   if (!els.length) return;
-  inScope(() => {
-    g.set(els, { autoAlpha: 0, y: 24 });
-    ST.batch(els, {
-      start: "top 92%", once: true,
-      onEnter: batch => g.to(batch, { autoAlpha: 1, y: 0, duration: .8, ease: "expo.out", stagger: .07, overwrite: true }),
-    });
-  });
+  inScope(() => g.from(els, { autoAlpha: 0, y: 12, duration: .52, ease: "power3.out", stagger: .06, delay: .55 }));
 }
 
 /** Words rise out of a line mask. */
@@ -53,7 +48,7 @@ export function splitRise(el, { delay = 0, scroll = false, stagger = .045 } = {}
   inScope(() => {
     const split = new window.SplitText(el, { type: "lines,words", mask: "lines", linesClass: "split-line" });
     g.from(split.words, {
-      yPercent: 115, duration: 1.05, ease: "expo.out", stagger, delay,
+      yPercent: 110, duration: .7, ease: "power3.out", stagger: Math.min(stagger, .03), delay,
       scrollTrigger: scroll ? { trigger: el, start: "top 88%", once: true } : undefined,
     });
   });
@@ -73,6 +68,7 @@ export function odometer(el, text, { delay = 0, scroll = false } = {}) {
   inScope(() => {
     cols.forEach((c, i) => g.fromTo(c, { yPercent: 0 }, {
       yPercent: -10 * digits[i], duration: 1.4 + i * .06, ease: "expo.out", delay: delay + i * .035,
+      onComplete: i === cols.length - 1 ? () => { el.textContent = text; } : undefined,
       scrollTrigger: scroll ? { trigger: el, start: "top 92%", once: true } : undefined,
     }));
   });
