@@ -216,18 +216,19 @@
   </section>
 
   <section class="section ground-surface g2m" id="stress" aria-labelledby="stress-h">
-    <div class="wrap">
-      <div class="section-head section-head--split">
-        <div><h2 id="stress-h">Stress-test the engine with 6 fraud cases</h2>
-          <p>Pick an applicant and switch on a scenario. The engine re-decides on the live API as a dry run; nothing is written to the ledger.</p></div>
-        <a class="btn btn--secondary" href="console.html#/stress">Open the full stress test</a>
-      </div>
-      <div class="grid gb-stress">
-        <div class="span-6 gb-controls">
+    <div class="wrap gb-stress">
+      <div class="gb-stress__a">
+        <div class="section-head">
+          <h2 id="stress-h">Stress-test the engine with 6 fraud cases</h2>
+          <p>Pick an applicant and switch on a scenario. The engine re-decides on the live API as a dry run; nothing is written to the ledger.</p>
+        </div>
+        <div class="gb-controls">
           <div class="gb-seg" role="group" aria-label="Applicant" id="st-persona"></div>
           <div class="gb-tricks" id="st-tricks"></div>
         </div>
-        <div class="span-6 gb-result ui ui-gb-result" aria-live="polite" id="st-out">
+      </div>
+      <div class="gb-stress__b">
+        <div class="gb-result ui ui-gb-result" aria-live="polite" id="st-out">
           <div class="gb-result__top"><span class="gb-k">Engine response</span><span class="gb-live" id="st-state">dry run</span></div>
           <p class="gb-result__v" id="st-v">Choose a scenario</p>
           <dl class="gb-result__nums">
@@ -237,6 +238,7 @@
           </dl>
           <ul class="gb-noticed" id="st-noticed"></ul>
         </div>
+        <div class="btn-row"><a class="btn btn--secondary" href="console.html#/stress">Open the full stress test</a></div>
       </div>
     </div>
   </section>
