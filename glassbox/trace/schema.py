@@ -107,5 +107,6 @@ class DecisionTrace(BaseModel):
     policy_evaluations: list[PolicyEvaluation]
     decision: DecisionBlock
     model_explanation: list[dict[str, Any]]
+    inputs_digest: Optional[str] = None      # SHA-256 of the application + every provider record decided on
     evidence_graph: Optional[dict[str, Any]] = None
     post_decision_outcome: Optional[dict[str, Any]] = None   # attached from the ledger when known

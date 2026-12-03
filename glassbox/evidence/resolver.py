@@ -81,6 +81,68 @@ def _bump(sev: Severity) -> Severity:
     return order[min(order.index(sev) + 1, len(order) - 1)]
 
 
+# Fields outside NUMERIC_TOLERANCE: numeric ones agree within an absolute gap, the rest must match exactly.
+ABSOLUTE_TOLERANCE = {"bureau_score": 30.0, "dpd_events_12m": 0.0, "bounce_count_6m": 1.0, "enquiries_6m": 1.0}
+# risk-averse reading for those fields
+CONSERVATIVE_OTHER = {"bureau_score": min, "dpd_events_12m": max, "bounce_count_6m": max, "enquiries_6m": max,
+                      "employment_confirmed": lambda vs: False if False in vs else vs[0],
+                      "identity_verified": lambda vs: False if False in vs else vs[0]}
+HIGH_STAKES = {"identity_verified", "employment_confirmed", "dpd_events_12m"}
+
+
+def _other_conflict(application_id: str, field: str, fs: list[Fact]) -> tuple[ResolvedField, Conflict | None]:
+    """Multi-source field without a relative tolerance: group equal (or nearly equal) claims, weigh them."""
+    tol = ABSOLUTE_TOLERANCE.get(field)
+    groups: list[list[Fact]] = []
+    for f in sorted(fs, key=lambda f: str(f.value)):
+        for g in groups:
+            a, b = g[0].value, f.value
+            same = (abs(float(a) - float(b)) <= tol) if tol is not None and _is_num(a) and _is_num(b) else a == b
+            if same:
+                g.append(f)
+                break
+        else:
+            groups.append([f])
+    values = [f.value for f in fs]
+    pick = CONSERVATIVE_OTHER.get(field)
+    conservative = pick(values) if pick else max(fs, key=_weight).value
+    scored = sorted(((sum(_weight(f) for f in g), g) for g in groups), key=lambda t: t[0], reverse=True)
+    best_score, best = scored[0]
+    best_fact = max(best, key=_weight)
+    if len(groups) == 1:
+        return ResolvedField(field=field, value=best_fact.value, status=ResolutionStatus.AGREED,
+                             supporting_fact_ids=[f.fact_id for f in best], conservative_value=conservative,
+                             belief_confidence=round(_noisy_or(best), 4),
+                             rationale=f"{len(best)} sources agree"), None
+    second = scored[1][0]
+    margin = (best_score - second) / (best_score + second)
+    status = ResolutionStatus.RESOLVED if margin >= RESOLUTION_MARGIN else ResolutionStatus.UNRESOLVED
+    total = sum(sc for sc, _ in scored)
+    rationale = (f"{len(groups)} incompatible claims; {best_fact.provenance.provider} side carries "
+                 f"{best_score / total:.0%} of trust weight (margin {margin:.2f})")
+    winners = {f.fact_id for f in best}
+    rf = ResolvedField(field=field, value=best_fact.value, status=status, supporting_fact_ids=sorted(winners),
+                       rejected_fact_ids=sorted(f.fact_id for f in fs if f.fact_id not in winners),
+                       conservative_value=conservative, belief_confidence=round(best_score / total, 4),
+                       rationale=rationale)
+    sev = Severity.HIGH if field in HIGH_STAKES else Severity.MEDIUM
+    if status == ResolutionStatus.UNRESOLVED:
+        sev = _bump(sev)
+    nums = [float(v) for v in values if _is_num(v)]
+    disc = (max(nums) - min(nums)) / max(abs(max(nums)), 1e-9) if len(nums) == len(values) and nums else 1.0
+    return rf, Conflict(
+        conflict_id=f"{application_id}:CNF:{field}", kind="SOURCE_DISAGREEMENT", code=f"CNF_{field.upper()}",
+        field=field, claims=[Claim(fact_id=f.fact_id, provider=f.provenance.provider, value=f.value,
+                                   effective_reliability=f.effective_reliability) for f in fs],
+        discrepancy=round(min(disc, 1.0), 4), severity=sev, status=status,
+        chosen_provider=best_fact.provenance.provider if status == ResolutionStatus.RESOLVED else None,
+        rationale=rationale)
+
+
+def _is_num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def resolve_fields(application_id: str, facts: list[Fact],
                    employment_type: str | None = None) -> tuple[dict[str, ResolvedField], list[Conflict]]:
     by_field: dict[str, list[Fact]] = defaultdict(list)
@@ -91,8 +153,14 @@ def resolve_fields(application_id: str, facts: list[Fact],
     conflicts: list[Conflict] = []
 
     for field, fs in by_field.items():
-        if len(fs) == 1 or field not in NUMERIC_TOLERANCE:
-            # single-source (or categorical) field: take the most trusted claim
+        if len(fs) > 1 and field not in NUMERIC_TOLERANCE:
+            rf, conflict = _other_conflict(application_id, field, fs)
+            resolved[field] = rf
+            if conflict is not None:
+                conflicts.append(conflict)
+            continue
+        if len(fs) == 1:
+            # single-source field: take the claim
             best = max(fs, key=_weight)
             resolved[field] = ResolvedField(
                 field=field, value=best.value,

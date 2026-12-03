@@ -20,7 +20,7 @@ def test_clean_application_is_approved_with_full_trace(engine):
     assert t.decision.verdict == Verdict.APPROVE
     assert t.decision.decision_confidence > 0.8
     assert [s.name for s in t.reasoning_path] == ["INGEST", "RESOLVE", "DETECT_GAPS", "SCORE", "EXPLAIN",
-                                                  "POLICY", "SYNTHESIZE", "VALUE_OF_INFORMATION"]
+                                                  "POLICY", "SYNTHESIZE", "VALUE_OF_INFORMATION", "SELF_AUDIT_GATE"]
     assert t.evidence_used and all(e.record_id and e.source for e in t.evidence_used)
     assert any(e.model_weight != 0 for e in t.evidence_used)
     assert t.policy_evaluations and t.versions.model == engine.model.version

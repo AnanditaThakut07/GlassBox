@@ -44,14 +44,25 @@ from glassbox.world.generator import emi
 ENGINE_VERSION = "glassbox-engine/0.5"
 CONFIG_PATH = Path(__file__).with_name("decision_config.yaml")
 
-# plausible extremes used for value-of-information analysis of missing evidence
+# Plausible extremes for value-of-information analysis, per missing SOURCE: a missing
+# source hides every field it would have supplied, so all of them vary together.
 VOI_SCENARIOS: dict[str, Any] = {
-    "bureau_score": lambda ev: [{"bureau_score": 610, "dpd_events_12m": 2}, {"bureau_score": 790, "dpd_events_12m": 0}],
-    "monthly_income": lambda ev: [{"monthly_income": v} for v in _income_range(ev)],
-    "employment_confirmed": lambda ev: [{"employment_confirmed": False}, {"employment_confirmed": True}],
-    "identity_verified": lambda ev: [{"identity_verified": False}, {"identity_verified": True}],
-    "property_value": lambda ev: [{"property_value": v} for v in _property_range(ev)],
+    "credit_bureau": lambda ev: [{"bureau_score": 610, "dpd_events_12m": 2, "enquiries_6m": 5},
+                                 {"bureau_score": 790, "dpd_events_12m": 0, "enquiries_6m": 0}],
+    "bank_statement": lambda ev: [{"monthly_income": _income_range(ev)[0], "bounce_count_6m": 4},
+                                  {"monthly_income": _income_range(ev)[1], "bounce_count_6m": 0}],
+    "income_proof": lambda ev: [{"monthly_income": v} for v in _income_range(ev)],
+    "employer_verification": lambda ev: [{"employment_confirmed": False}, {"employment_confirmed": True}],
+    "kyc": lambda ev: [{"identity_verified": False}, {"identity_verified": True}],
+    "property_valuation": lambda ev: [{"property_value": v} for v in _property_range(ev)],
 }
+
+
+def inputs_digest(app: dict[str, Any], records: list[dict[str, Any]]) -> str:
+    """Canonical digest of everything the decision was made from (application + every provider record)."""
+    import json
+    raw = json.dumps({"app": app, "records": records}, sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 def _income_range(ev: EvidenceBundle) -> list[float]:
@@ -210,9 +221,12 @@ class DecisionEngine:
             reason = "grey-zone risk and no counter-offer brings it within appetite"
         # The confidence floor gates automation of credit-extending decisions (where a wrong call
         # costs money). Declines keep their honest P(outcome aligned) for auditing and learning.
-        if verdict == automated and automated.extends_credit and confidence < cfg["min_auto_confidence"]:
+        block = (learned or {}).get("automation_block")
+        if verdict == automated and automated.extends_credit and (confidence < cfg["min_auto_confidence"] or block):
             verdict = Verdict.ESCALATE_TO_HUMAN
-            reason = f"decision confidence {confidence:.0%} is below the automation floor {cfg['min_auto_confidence']:.0%}"
+            reason = (f"decision confidence {confidence:.0%} is below the automation floor "
+                      f"{cfg['min_auto_confidence']:.0%}" if confidence < cfg["min_auto_confidence"]
+                      else f"confidence {confidence:.0%} clears the floor, but {block}")
             rationale.append(reason)
 
         return Evaluation(x, xc, risk, policy, effect, automated, verdict, round(p_aligned, 4), penalties,
@@ -280,35 +294,63 @@ class DecisionEngine:
         ev = build_evidence(app, records, self.registry, as_of)
         res = self.evaluate(app, ev)
 
-        # value of information for missing evidence
+        # 8) value of information: would closing a gap, or reading a conflict the other way, change the call?
         flips: list[str] = []
+        voi_blocks: list[str] = []      # gaps that could turn this call into its opposite
         for m in ev.missing:
-            if m.field in VOI_SCENARIOS and m.required_by != "REQ_FRESHNESS":
-                scenarios = VOI_SCENARIOS[m.field](ev)
+            if m.source in VOI_SCENARIOS and m.required_by != "REQ_FRESHNESS":
+                scenarios = VOI_SCENARIOS[m.source](ev)
                 if not scenarios:
                     continue
-                outs = {self.evaluate(app, ev, s).verdict for s in scenarios}
+                evals = [self.evaluate(app, ev, s) for s in scenarios]
+                outs = {e.verdict for e in evals}
+                risks = [float(e.risk["risk"]) for e in evals]
                 m.could_flip_decision = len(outs) > 1
-                m.flip_detail = (f"verdict ranges over {sorted(v.value for v in outs)} across plausible values"
-                                 if len(outs) > 1 else f"verdict stays {next(iter(outs)).value} across plausible values")
+                m.flip_detail = ((f"verdict ranges over {sorted(v.value for v in outs)} across plausible values"
+                                  if len(outs) > 1 else f"verdict stays {next(iter(outs)).value} across plausible values")
+                                 + f"; risk {min(risks):.1%}–{max(risks):.1%}")
                 if m.could_flip_decision:
                     flips.append(m.missing_id)
+                    # hold only for a true reversal; a gap that could merely route the file to a human is not one
+                    if res.verdict.extends_credit and Verdict.REJECT in outs:
+                        voi_blocks.append(f"missing {m.source} could turn this approval into a decline")
+                    elif (res.verdict == Verdict.REJECT and res.policy_effect != Effect.REJECT
+                          and any(v.extends_credit for v in outs)):
+                        voi_blocks.append(f"missing {m.source} could turn this decline into an approval")
         # decision-critical conflicts: resolve the other (conservative) way
+        critical: list[str] = []
         for c in ev.conflicts:
             if c.kind == "SOURCE_DISAGREEMENT" and c.field in ev.resolved:
                 rf = ev.resolved[c.field]
                 if rf.conservative_value is not None and rf.conservative_value != rf.value:
                     alt = self.evaluate(app, ev, {c.field: rf.conservative_value})
                     c.decision_critical = alt.verdict != res.verdict
+                    if c.decision_critical and res.verdict.extends_credit and not alt.verdict.extends_credit:
+                        critical.append(c.code)
+
+        # 9) self-audit gate: the engine may not finalise a call its own audit says could be the opposite
+        gate = None
+        if voi_blocks and (res.verdict.extends_credit or res.verdict == Verdict.REJECT):
+            res.verdict = Verdict.INSUFFICIENT_EVIDENCE
+            res.escalation_reason = "self-audit: " + "; ".join(voi_blocks)
+            res.rationale.append(res.escalation_reason)
+            gate = res.escalation_reason
+        elif critical and res.verdict.extends_credit:
+            res.verdict = Verdict.ESCALATE_TO_HUMAN
+            res.escalation_reason = "self-audit: decision-critical conflict " + ", ".join(critical) + \
+                                    " (the risk-averse reading would not extend credit)"
+            res.rationale.append(res.escalation_reason)
+            gate = res.escalation_reason
 
         contribs = self.model.explain(res.features)
         fact_weights = {w["fact_id"]: w for w in attribute_to_evidence(contribs, ev)}
-        trace = self._build_trace(app, ev, res, contribs, fact_weights, flips)
+        trace = self._build_trace(app, ev, res, contribs, fact_weights, flips, inputs_digest(app, records), gate)
         from glassbox.graph.builder import build_graph, digest  # local import: graph depends on trace schema
         trace.evidence_graph = digest(build_graph(trace))
         return trace
 
-    def _build_trace(self, app, ev: EvidenceBundle, res: Evaluation, contribs, fact_weights, flips) -> DecisionTrace:
+    def _build_trace(self, app, ev: EvidenceBundle, res: Evaluation, contribs, fact_weights, flips,
+                     inputs: str = "", gate: str | None = None) -> DecisionTrace:
         supporting = {fid for rf in ev.resolved.values() for fid in rf.supporting_fact_ids}
         rejected = {fid for rf in ev.resolved.values() for fid in rf.rejected_fact_ids}
         evidence = []
@@ -357,6 +399,14 @@ class DecisionEngine:
                           summary=f"{len(flips)} missing item(s) could change the verdict; "
                                   f"{sum(1 for c in ev.conflicts if c.decision_critical)} decision-critical conflict(s)",
                           inputs=flips + [c.conflict_id for c in ev.conflicts if c.decision_critical]),
+            ReasoningStep(step=9, name="SELF_AUDIT_GATE",
+                          summary=gate or (
+                              f"no override needed: the call is already with a human or awaiting documents, and "
+                              f"{len(flips)} gap(s) / {sum(1 for c in ev.conflicts if c.decision_critical)} conflict(s) "
+                              f"could change it" if (flips or any(c.decision_critical for c in ev.conflicts))
+                              and not res.verdict.extends_credit
+                              else "passed: no gap or conflict could turn this call into its opposite"),
+                          outputs={"verdict": res.verdict.value, "overridden": gate is not None}),
         ]
 
         actions = [m.request_action for m in ev.missing if m.could_flip_decision or
@@ -371,7 +421,7 @@ class DecisionEngine:
         versions = Versions(engine=ENGINE_VERSION, model=model_version, policy=self.policy.version,
                             decision_config=self.config_version, source_trust=self.registry.version(),
                             confidence_model=res.confidence_source)
-        tid = hashlib.sha256(f"{app['application_id']}|{ev.as_of}|{versions.model_dump_json()}".encode()).hexdigest()[:10]
+        tid = hashlib.sha256(f"{app['application_id']}|{ev.as_of}|{versions.model_dump_json()}|{inputs}".encode()).hexdigest()[:10]
         return DecisionTrace(
             trace_id=f"DT-{app['application_id']}-{tid}", application_id=app["application_id"],
             decided_at=ev.as_of, product=app["product"], requested_amount=app["requested_amount"],
@@ -386,4 +436,4 @@ class DecisionEngine:
                                     learned_adjustment=res.learned_adjustment,
                                     confidence_inputs={k: round(float(v), 5) for k, v in res.meta.items()}),
             conflicts=ev.conflicts, missing_information=ev.missing, policy_evaluations=res.policy,
-            decision=decision, model_explanation=contribs)
+            decision=decision, model_explanation=contribs, inputs_digest=inputs)
