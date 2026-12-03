@@ -5,7 +5,8 @@ One JSON document per decision, defined in `glassbox/trace/schema.py` (Pydantic)
 
 | Field | Type | Meaning |
 |---|---|---|
-| `trace_id` | string | `DT-{application_id}-{hash}`; the hash covers the application, evidence date and every component version, so identical inputs give the same id |
+| `trace_id` | string | `DT-{application_id}-{hash}`; the hash covers the application, evidence date, every component version and `inputs_digest`, so identical inputs give the same id and different evidence never does |
+| `inputs_digest` | string | SHA-256 of the canonical JSON of the application and every provider record the engine saw |
 | `schema_version` | string | `glassbox.trace/v1` |
 | `application_id`, `decided_at`, `product`, `requested_amount` | | what was decided and when |
 | `versions` | object | `engine`, `model` (+ segment-overlay version), `policy`, `decision_config`, `source_trust`, `confidence_model` |
@@ -27,7 +28,8 @@ One JSON document per decision, defined in `glassbox/trace/schema.py` (Pydantic)
 
 ## 2. Reasoning path: `reasoning_path[]`
 
-Ordered steps (`ingest`, `resolve`, `detect`, `score`, `explain`, `policy`, `synthesize`, …) with a summary, the ids
+Ordered steps (`ingest`, `resolve`, `detect`, `score`, `explain`, `policy`, `synthesize`, …, ending with step 9
+`SELF_AUDIT_GATE`, which records whether the engine's own value-of-information and conflict audit overrode the verdict) with a summary, the ids
 of the facts, conflicts and rules each step consumed (`inputs`) and its outputs. `model_explanation[]` lists every
 feature contribution.
 
@@ -66,6 +68,9 @@ effective reliability), `discrepancy`, `severity`, `status`, `chosen_provider`, 
 | `decision_confidence`, `confidence_source` | P(this call turns out right) and which model produced it |
 | `rationale[]`, `conditions[]`, `required_actions[]` | why, and what must happen before disbursal |
 | `counter_offer_amount`, `escalation_reason` | when applicable |
+
+When the learned confidence clears the floor but the automation guard blocks the lift, `escalation_reason` says so
+("confidence 88% clears the floor, but …").
 
 `evidence_graph` holds the graph digest (node and edge counts by type, SHA-256 of the graph).
 

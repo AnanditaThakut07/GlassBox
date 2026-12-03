@@ -4,7 +4,7 @@
 
 The replay walks the 18-month live stream in order. Each month, every application is decided; at month end,
 the outcomes that have actually arrived (repayment of booked loans, bureau shadow-tracking of some declined
-applicants, human-review results, early-default reviews and a 10 % QC audit) are fed back. The **static** arm is
+applicants, human-review results, early-default reviews, a 10 % QC audit and desk re-valuations of home loans) are fed back. The **static** arm is
 the day-one engine, frozen. The **learning** arm runs the GlassBox learning loop. Both see identical applications
 and identical outcomes, and are scored in hindsight against the hidden truth.
 
@@ -17,29 +17,29 @@ Hidden regime shifts the engine is never told about (dashed red lines in the cha
 
 | Metric | Static pipeline | GlassBox (learning) |
 |---|---:|---:|
-| Net value per 1,000 apps (₹ lakh) | 257.54 | 262.76 |
-| Loss on bad auto-approvals (₹ lakh) | 164.5 | 215.4 |
-| Bad rate of auto-approved loans | 0.027 | 0.0335 |
-| Auto-approval rate | 0.3824 | 0.4221 |
-| Decision-confidence ECE | 0.0797 | 0.0343 |
-| Decision-confidence Brier score | 0.0893 | 0.0817 |
-| Overconfidence gap (≥80% bucket: confidence − accuracy) | -0.051 | -0.0352 |
-| Escalation rate | 0.2335 | 0.194 |
-| Escalation precision (escalated files the engine would have got wrong) | 0.123 | 0.1416 |
+| Net value per 1,000 apps (₹ lakh) | 256.12 | 257.79 |
+| Loss on bad auto-approvals (₹ lakh) | 146.6 | 133.9 |
+| Bad rate of auto-approved loans | 0.0255 | 0.0247 |
+| Auto-approval rate | 0.3489 | 0.3475 |
+| Decision-confidence ECE | 0.0797 | 0.0336 |
+| Decision-confidence Brier score | 0.0893 | 0.0813 |
+| Overconfidence gap (≥80% bucket: confidence − accuracy) | -0.051 | -0.0323 |
+| Escalation rate | 0.267 | 0.2683 |
+| Escalation precision (escalated files the engine would have got wrong) | 0.113 | 0.1207 |
 
 ## After the regime shifts (after month 11)
 
 | Metric | Static pipeline | GlassBox (learning) |
 |---|---:|---:|
-| Net value per 1,000 apps (₹ lakh) | 248.25 | 255.74 |
-| Loss on bad auto-approvals (₹ lakh) | 80.0 | 127.4 |
-| Bad rate of auto-approved loans | 0.0383 | 0.0512 |
-| Auto-approval rate | 0.3735 | 0.4461 |
-| Decision-confidence ECE | 0.0827 | 0.0245 |
-| Decision-confidence Brier score | 0.1006 | 0.0879 |
-| Overconfidence gap (≥80% bucket: confidence − accuracy) | -0.0408 | -0.015 |
-| Escalation rate | 0.2404 | 0.1673 |
-| Escalation precision (escalated files the engine would have got wrong) | 0.1392 | 0.1634 |
+| Net value per 1,000 apps (₹ lakh) | 247.97 | 246.26 |
+| Loss on bad auto-approvals (₹ lakh) | 71.2 | 65.0 |
+| Bad rate of auto-approved loans | 0.0347 | 0.0349 |
+| Auto-approval rate | 0.3412 | 0.3396 |
+| Decision-confidence ECE | 0.0827 | 0.0217 |
+| Decision-confidence Brier score | 0.1006 | 0.0869 |
+| Overconfidence gap (≥80% bucket: confidence − accuracy) | -0.0408 | -0.0093 |
+| Escalation rate | 0.2727 | 0.2743 |
+| Escalation precision (escalated files the engine would have got wrong) | 0.1317 | 0.1414 |
 
 ## Learning curves
 
@@ -54,56 +54,56 @@ Hidden regime shifts the engine is never told about (dashed red lines in the cha
 ## Did it discover the hidden source behaviour?
 
 Mean absolute error between learned trust and the true (hidden) reliability at the end of the replay:
-static **0.092** vs learning **0.047**.
+static **0.092** vs learning **0.048**.
 
 ![Source trust](img/source_trust.png)
 
 | Provider | Learned reliability | Uncertainty | Evidence weight |
 |---|---:|---:|---:|
-| application_form | 0.757 | ±0.010 | 1928 |
-| aa_gateway_2 | 0.868 | ±0.014 | 557 |
-| bureau_beta | 0.877 | ±0.012 | 702 |
-| valuer_east | 0.880 | ±0.029 | 77 |
-| valuer_south | 0.907 | ±0.020 | 164 |
-| salary_slip_upload | 0.922 | ±0.009 | 837 |
-| aa_gateway_1 | 0.924 | ±0.008 | 1041 |
-| valuer_north | 0.939 | ±0.017 | 158 |
-| itr_parser | 0.963 | ±0.009 | 384 |
-| bureau_alpha | 0.974 | ±0.005 | 1051 |
-| gig_platform_api | 0.979 | ±0.009 | 214 |
-| manual_call | 0.982 | ±0.006 | 373 |
-| hr_verify_api | 0.996 | ±0.002 | 680 |
-| ekyc_service | 0.997 | ±0.002 | 1300 |
-| video_kyc | 0.997 | ±0.002 | 580 |
-| payroll_api | 0.998 | ±0.002 | 496 |
+| valuer_east | 0.722 | ±0.051 | 29 |
+| application_form | 0.738 | ±0.023 | 340 |
+| valuer_south | 0.880 | ±0.034 | 42 |
+| bureau_beta | 0.891 | ±0.027 | 84 |
+| itr_parser | 0.901 | ±0.036 | 20 |
+| manual_call | 0.920 | ±0.028 | 43 |
+| aa_gateway_2 | 0.922 | ±0.028 | 42 |
+| gig_platform_api | 0.923 | ±0.031 | 24 |
+| salary_slip_upload | 0.925 | ±0.021 | 103 |
+| valuer_north | 0.945 | ±0.024 | 44 |
+| aa_gateway_1 | 0.946 | ±0.016 | 143 |
+| bureau_alpha | 0.961 | ±0.015 | 116 |
+| hr_verify_api | 0.978 | ±0.013 | 74 |
+| video_kyc | 0.979 | ±0.014 | 53 |
+| ekyc_service | 0.983 | ±0.009 | 154 |
+| payroll_api | 0.986 | ±0.011 | 52 |
 
 ## Learned segment overlays (post-model adjustments)
 
 | Segment | Logit shift applied to risk |
 |---|---:|
-| PERSONAL/SELF_EMPLOYED | -0.549 |
-| PERSONAL/GIG | +0.461 |
-| HOME/SALARIED | +0.387 |
-| PERSONAL/SALARIED | +0.349 |
-| HOME/GIG | +0.616 |
+| PERSONAL/SELF_EMPLOYED | -0.760 |
+| PERSONAL/GIG | +0.290 |
+| HOME/SALARIED | +0.233 |
+| PERSONAL/SALARIED | +0.126 |
+| HOME/SELF_EMPLOYED | -0.104 |
+| HOME/GIG | +0.464 |
 
 ## Why were wrong decisions wrong? (error attribution, learning arm)
 
 | Primary cause | Blame (decision-equivalents) | Share |
 |---|---:|---:|
-| POLICY_TOO_STRICT | 259.4 | 45% |
-| IRREDUCIBLE_RISK | 223.0 | 39% |
-| CONFLICT_MISRESOLVED | 49.8 | 9% |
-| THRESHOLD_GAP | 26.3 | 5% |
-| SOURCE_ERROR | 8.4 | 1% |
-| MODEL_MISCALIBRATION | 6.0 | 1% |
-| MISSING_EVIDENCE | 4.1 | 1% |
+| POLICY_TOO_STRICT | 276.8 | 48% |
+| IRREDUCIBLE_RISK | 213.0 | 37% |
+| CONFLICT_MISRESOLVED | 45.9 | 8% |
+| THRESHOLD_GAP | 31.3 | 5% |
+| SOURCE_ERROR | 7.6 | 1% |
+| MISSING_EVIDENCE | 0.2 | 0% |
 
-Confidence model in use at the end: `learned-conf-U018-n3001-fb53a82b`.
+Confidence model in use at the end: `learned-conf-U018-n2926-79605557`.
 
 ## Policy recommendations raised by the self-audit (require human approval)
 
-- **rule:P004_MAX_FOIR** — declined 173 applicants the risk model rated within appetite who were later observed repaying; review the threshold or add a compensating-evidence path
-- **rule:P002_MIN_BUREAU_SCORE** — declined 78 applicants the risk model rated within appetite who were later observed repaying; review the threshold or add a compensating-evidence path
+- **rule:P004_MAX_FOIR** — declined 178 applicants the risk model rated within appetite who were later observed repaying; review the threshold or add a compensating-evidence path
+- **rule:P002_MIN_BUREAU_SCORE** — declined 85 applicants the risk model rated within appetite who were later observed repaying; review the threshold or add a compensating-evidence path
 - **rule:P005_MAX_LTV** — declined 27 applicants the risk model rated within appetite who were later observed repaying; review the threshold or add a compensating-evidence path
-- **config:reject_min_risk** — 28 good applicants would have been approved with a looser decline threshold
+- **config:reject_min_risk** — 26 good applicants would have been approved with a looser decline threshold

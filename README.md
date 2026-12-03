@@ -26,11 +26,11 @@ Built for **SNH'26 · SNH-AI-05 · TrustChain AI: Self-Auditing AI Decision Engi
 
 | Required output | In GlassBox | Code |
 |---|---|---|
-| **Decision engine** | `APPROVE · CONDITIONAL_APPROVE · REJECT · ESCALATE_TO_HUMAN · INSUFFICIENT_EVIDENCE`, with counter-offers and conditions | `glassbox/decision/` |
+| **Decision engine** | `APPROVE · CONDITIONAL_APPROVE · REJECT · ESCALATE_TO_HUMAN · INSUFFICIENT_EVIDENCE`, with counter-offers and conditions; a self-audit gate holds any call that a missing source or a decision-critical conflict could reverse | `glassbox/decision/` |
 | **Evidence graph** | Typed DAG per decision: Source → Fact → Field → Feature → Model → Decision, plus Conflict, MissingGap, PolicyRule and Outcome nodes; blamed nodes are linked to the outcome | `glassbox/graph/` |
 | **Confidence mechanism** | Calibrated risk + conformal band + ensemble disagreement + novelty, turned into *P(this decision is right)*; after outcomes, a learned confidence model and segment overlays take over | `glassbox/model/`, `glassbox/confidence/` |
-| **Audit trail** | `DecisionTrace` (schema `glassbox.trace/v1`) for every decision, SHA-256 hash-chained in SQLite; `verify_chain()` detects any edit | `glassbox/trace/` |
-| **Outcome feedback** | Booked-loan repayment, bureau shadow-tracking of declined applicants, human-review results, early-default reviews and a 10 % QC audit | `glassbox/outcomes/` |
+| **Audit trail** | `DecisionTrace` (schema `glassbox.trace/v1`) for every decision, SHA-256 hash-chained in SQLite, with Ed25519-signed checkpoints; anyone can re-verify the whole ledger in their browser or with `scripts/verify_ledger.py`, without trusting the server | `glassbox/trace/` |
+| **Outcome feedback** | Booked-loan repayment, bureau shadow-tracking of declined applicants, human-review results, early-default reviews, a 10 % QC audit and desk re-valuations of home loans | `glassbox/outcomes/` |
 | **Error attribution** | Counterfactual replay: re-decide with one ingredient fixed at a time; ingredients whose fix makes the decision right share the blame | `glassbox/attribution/` |
 | **Learns from outcomes** | Bayesian source trust with forgetting, credibility-weighted segment recalibration, learned confidence, policy recommendations for humans | `glassbox/learning/` |
 
@@ -40,15 +40,19 @@ Built for **SNH'26 · SNH-AI-05 · TrustChain AI: Self-Auditing AI Decision Engi
 Same applications, same outcomes, scored against the hidden truth. The engine is never told about three regime shifts:
 a valuer that starts inflating (month 5), a forged-payslip ring (month 6) and a gig-economy shock (month 9).
 
-| After the regime shifts (months 11–17) | Static engine | GlassBox (learning) |
-|---|---:|---:|
-| Net value per 1,000 applications (₹ lakh) | 248.3 | **255.7** |
-| Decision-confidence calibration error (ECE) | 0.083 | **0.025** |
-| Escalations that caught a mistake | 13.9 % | **16.3 %** |
-| Source-trust error vs hidden truth (end of replay) | 0.092 | **0.047** |
+| | Static, all 18 months | **Learning**, all 18 months | Static, after the shifts | **Learning**, after the shifts |
+|---|---:|---:|---:|---:|
+| Net value per 1,000 applications (₹ lakh) | 256.1 | **257.8** | 248.0 | 246.3 |
+| Loss on bad auto-approvals (₹ lakh) | 146.6 | **133.9** | 71.2 | **65.0** |
+| Decision-confidence calibration error (ECE) | 0.080 | **0.034** | 0.083 | **0.022** |
+| Escalations that caught a mistake | 11.3 % | **12.1 %** | 13.2 % | **14.1 %** |
 
-Trade-off, stated plainly: the learning engine approves more applicants on its own (45 % vs 37 %), so it also books more
-bad loans in absolute terms; the extra good loans more than pay for them. Full results and charts are in
+Source-trust error against the hidden truth at the end of the replay: static 0.092, learning **0.048**.
+
+Stated plainly: after the shifts the two engines approve almost the same share of applicants (34 %), and net value
+is within month-to-month noise (single large loans move a month by ±₹40 lakh). What learning buys is fewer and
+cheaper mistakes on what it does automate, confidence that means what it says, and trust that follows the
+sources that went bad. Full results and charts are in
 [docs/results.md](docs/results.md).
 
 ## How it works
@@ -118,7 +122,7 @@ Python 3.11.
 make setup     # venv + pinned dependencies
 make data      # ~14.5k applications, ~100k provider records, hidden 6-month outcomes
 make train     # risk model + model card (artifacts/models/)
-make test      # 82 tests
+make test      # 95 tests
 make replay    # 18-month static-vs-learning replay -> docs/results.md (~5 min)
 make seed      # decision history, learned state and demo cases for the website (~40 s)
 make api       # website + API on http://localhost:8000 (OpenAPI docs at /docs)
@@ -136,9 +140,9 @@ docker build -t glassbox . && docker run -p 7860:7860 glassbox
 |---|---|
 | **Overview** | Live ledger stats, replay headline, eight real cases from the ledger (clean approval, policy decline, conflicting evidence, missing evidence that matters, a mistake traced to a lying source, an escalation that paid off, a rule that may be too strict) |
 | **Decide** | Build an applicant and inject an inflated payslip, withheld bank consent, a negative employer check, a generous valuer…, or decide an application from the live stream |
-| **Decision record** | The seven-stage trace, a fact-checked explanation, the interactive evidence graph, a what-if panel (override evidence, waive rules, move thresholds, never logged), and "observe the outcome" to watch attribution happen |
-| **Learning** | Replay curves with regime-shift markers, learned trust vs hidden truth, error causes, policy recommendations, and the site's own live learning state |
-| **Audit trail** | Verify the whole chain, inspect entries, and tamper with an in-memory copy to watch verification fail |
+| **Decision record** | A verdict brief (what drove it, every self-check), the seven-stage trace, the machine-readable record with download, proof bundle and an in-browser seal check, a fact-checked explanation with a "try to make it lie" test, the interactive evidence graph (click any node to light its route to the decision), a what-if panel (override evidence, waive rules, move thresholds, never logged), and "observe the outcome" to watch attribution happen |
+| **Learning** | Replay curves with regime-shift markers, learned trust vs hidden truth, a reliability diagram, the automation guard per segment, error causes, policy recommendations citing their evidence, and the site's own live learning state |
+| **Audit trail** | Verify the whole ledger in your own browser against a signed checkpoint, inspect entries, and tamper with an in-memory copy to watch verification fail |
 
 ## API
 
@@ -153,7 +157,12 @@ docker build -t glassbox . && docker run -p 7860:7860 glassbox
 | `POST` | `/outcomes` | feed back an outcome: comparison, attribution, learning queue |
 | `POST` | `/learning/update` | run a learning cycle (skipped if no new outcomes) |
 | `GET` | `/learning/metrics`, `/learning/replay` | live learning state; replay results |
+| `GET` | `/decisions/{trace_id}/narrative/guard-test` | plant lies in the explanation and watch the grounding guard catch each one |
+| `GET` | `/decisions/{trace_id}/investigation` | what re-verifying the file would establish, and which providers it contradicts |
 | `GET` | `/audit/verify`, `/audit/entries` | re-hash the chain; recent entries |
+| `GET` | `/audit/checkpoint` | Ed25519-signed statement of the chain head, chained to the previous checkpoint |
+| `GET` | `/audit/export` | the whole ledger as NDJSON, exactly as hashed, for independent verification |
+| `GET` | `/audit/proof/{trace_id}` | self-contained proof bundle for one decision |
 
 ## Project layout
 
@@ -164,7 +173,7 @@ glassbox/
   model/        features with lineage, monotone LightGBM, calibration, conformal, SHAP -> facts
   policy/       YAML policy pack + evaluator with precedence and fragile passes
   decision/     decision engine, value of information, what-if overrides
-  trace/        DecisionTrace schema + hash-chained SQLite ledger
+  trace/        DecisionTrace schema, hash-chained SQLite ledger, signed checkpoints
   graph/        evidence graph builder + renderer
   outcomes/     outcome simulator, investigations, predicted-vs-actual comparison
   attribution/  counterfactual error attribution
@@ -173,6 +182,7 @@ glassbox/
   narrator/     plain-English explanation + grounding guard
   api/          service, FastAPI app, applicant composer, website seeder
   web/          the website (vanilla JS, no build step)
+scripts/        verify_ledger.py: standalone ledger verifier (standard library)
 tests/          pytest, per module
 docs/           results, architecture, trace schema, demo script, deploy guide
 ```
