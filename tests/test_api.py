@@ -178,3 +178,14 @@ def test_learning_state_round_trip(small_world, risk_model):
     assert len(b.loop.comparisons) == len(a.loop.comparisons) and b.loop.n_updates == 1
     tid = _live_ids(a, 61)[60]
     assert a.decide(tid).decision.decision_confidence == b.decide(tid).decision.decision_confidence
+
+
+def test_decision_field_lists_every_decision(client):
+    c, svc = client
+    for app_id in _live_ids(svc, 3):
+        c.post("/decisions", json={"application_id": app_id, "narrate": False})
+    body = c.get("/decisions/field").json()
+    assert len(body["rows"]) == svc.ledger.count("TRACE")
+    tid, v, risk, conf, outcome, cause = body["rows"][0]
+    assert body["verdicts"][v] in {x.value for x in Verdict}
+    assert 0 <= risk <= 1 and 0 <= conf <= 1 and outcome >= -1 and cause >= -1

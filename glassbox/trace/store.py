@@ -134,6 +134,16 @@ class AuditLedger:
         return [{"seq": s, "trace_id": t, "application_id": a, "decided_at": d, "verdict": v,
                  "decision_confidence": c, "risk": r} for s, t, a, d, v, c, r in rows]
 
+    def decision_field(self) -> list[tuple]:
+        """Every decision with its latest outcome, in a compact form for the website's ledger view:
+        (trace_id, verdict, risk, decision_confidence, outcome_class, first blamed cause)."""
+        return self.conn.execute(
+            "SELECT t.ref_id, json_extract(t.payload,'$.decision.verdict'), json_extract(t.payload,'$.uncertainty.risk'), "
+            "json_extract(t.payload,'$.decision.decision_confidence'), "
+            "json_extract(o.payload,'$.comparison.outcome_class'), json_extract(o.payload,'$.attribution.blame[0].cause') "
+            "FROM ledger t LEFT JOIN ledger o ON o.seq = (SELECT MAX(seq) FROM ledger WHERE entry_type='OUTCOME' "
+            "AND ref_id=t.ref_id) WHERE t.entry_type='TRACE' ORDER BY t.seq").fetchall()
+
     def count(self, entry_type: str | None = None) -> int:
         if entry_type:
             return self.conn.execute("SELECT COUNT(*) FROM ledger WHERE entry_type=?", (entry_type,)).fetchone()[0]

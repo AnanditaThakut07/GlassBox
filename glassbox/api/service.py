@@ -222,7 +222,13 @@ class GlassBoxService:
 
     def demo_cases(self) -> list[dict[str, Any]]:
         f = (self.state_path.parent if self.state_path else SITE_DIR) / "demo_cases.json"
-        return json.loads(f.read_text()) if f.exists() else []
+        cases = json.loads(f.read_text()) if f.exists() else []
+        for c in cases:   # the verdict as recorded, so the site can label each case
+            row = self.ledger.conn.execute(
+                "SELECT json_extract(payload,'$.decision.verdict') FROM ledger WHERE entry_type='TRACE' AND ref_id=?",
+                (c.get("trace_id"),)).fetchone()
+            c["verdict"] = row[0] if row else None
+        return cases
 
     def stats(self) -> dict[str, Any]:
         rows = self.ledger.conn.execute(
@@ -230,6 +236,18 @@ class GlassBoxService:
             "GROUP BY 1").fetchall()
         return {"verdicts": dict(rows), "traces": self.ledger.count("TRACE"),
                 "outcomes": self.ledger.count("OUTCOME"), "learning_updates": self.ledger.count("LEARNING")}
+
+    def decision_field(self) -> dict[str, Any]:
+        """All decisions as compact rows, indexed into small vocabularies to keep the payload light."""
+        rows = self.ledger.decision_field()
+        verdicts = sorted({r[1] for r in rows if r[1]})
+        outcomes = sorted({r[4] for r in rows if r[4]})
+        causes = sorted({r[5] for r in rows if r[5]})
+        idx = lambda vocab, v: vocab.index(v) if v in vocab else -1  # noqa: E731
+        return {"verdicts": verdicts, "outcomes": outcomes, "causes": causes,
+                "columns": ["trace_id", "verdict", "risk", "confidence", "outcome", "cause"],
+                "rows": [[t, idx(verdicts, v), round(r or 0, 4), round(c or 0, 4), idx(outcomes, o), idx(causes, k)]
+                         for t, v, r, c, o, k in rows]}
 
     def tamper_demo(self, seq: int | None = None) -> dict[str, Any]:
         """Copy the ledger into memory, silently edit one decision, and show verification catching it.

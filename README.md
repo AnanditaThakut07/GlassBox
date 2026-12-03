@@ -118,7 +118,7 @@ Python 3.11.
 make setup     # venv + pinned dependencies
 make data      # ~14.5k applications, ~100k provider records, hidden 6-month outcomes
 make train     # risk model + model card (artifacts/models/)
-make test      # 81 tests
+make test      # 82 tests
 make replay    # 18-month static-vs-learning replay -> docs/results.md (~5 min)
 make seed      # decision history, learned state and demo cases for the website (~40 s)
 make api       # website + API on http://localhost:8000 (OpenAPI docs at /docs)

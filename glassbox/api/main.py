@@ -133,6 +133,11 @@ def create_app(service: GlassBoxService | None = None) -> FastAPI:
     def list_decisions(limit: int = Query(50, le=500), offset: int = 0):
         return guard(svc().ledger.list_traces, limit, offset)
 
+    @app.get("/decisions/field")
+    def decision_field() -> dict[str, Any]:
+        """Every decision on record (risk, confidence, outcome, blamed cause) for the ledger visualisation."""
+        return guard(svc().decision_field)
+
     @app.get("/decisions/{trace_id}")
     def get_decision(trace_id: str) -> dict[str, Any]:
         return guard(svc().get_trace, trace_id).model_dump(mode="json")
