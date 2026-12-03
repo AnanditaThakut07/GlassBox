@@ -15,7 +15,7 @@ from typing import Any
 from glassbox.narrator.guard import check
 from glassbox.trace.schema import DecisionTrace, Verdict
 
-LLM_MODEL = "claude-opus-5-5"
+LLM_MODEL = os.environ.get("GLASSBOX_LLM_MODEL", "claude-opus-5-5")
 
 VERDICT_TEXT = {
     Verdict.APPROVE: "approve the loan as requested",

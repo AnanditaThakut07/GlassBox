@@ -95,6 +95,8 @@ gcloud run deploy glassbox --source . --memory 2Gi --cpu 1 --allow-unauthenticat
 
 ## Optional: LLM-rewritten explanations
 
-Set `GLASSBOX_LLM=1` and `ANTHROPIC_API_KEY` in the host's secrets, and add `anthropic` to `requirements.txt`. The
+Set `GLASSBOX_LLM=1` and `ANTHROPIC_API_KEY` in the host's secrets, and add `anthropic` to `requirements.txt`.
+`GLASSBOX_LLM_MODEL` picks the model (default `claude-opus-5-5`); if the call fails for any reason the standard
+explanation is shown and the response says so. The
 rewrite is shown only when the grounding guard accepts it; otherwise the standard explanation is used. Leave this off for
 a public demo unless you want visitors to spend your API credit.
