@@ -170,7 +170,7 @@ glassbox/
   learning/     learning loop, 18-month replay, report
   narrator/     plain-English explanation + grounding guard
   api/          service, FastAPI app, applicant composer, website seeder
-  web/          the website (vanilla JS, no build step; vercel.json for static hosting)
+  web/          the website (vanilla JS, no build step)
 tests/          pytest, per module
 docs/           results, architecture, trace schema, demo script, deploy guide
 ```

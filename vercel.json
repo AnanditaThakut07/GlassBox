@@ -2,9 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "",
-  "buildCommand": "printf 'window.GLASSBOX_API = \"%s\";\\n' \"$GLASSBOX_API_URL\" > static/config.js",
-  "outputDirectory": ".",
-  "cleanUrls": false,
+  "buildCommand": "printf 'window.GLASSBOX_API = \"%s\";\\n' \"$GLASSBOX_API_URL\" > glassbox/web/static/config.js",
+  "outputDirectory": "glassbox/web",
   "headers": [
     { "source": "/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
   ]

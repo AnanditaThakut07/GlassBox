@@ -35,8 +35,8 @@ To lock the API to your website only, set `GLASSBOX_CORS_ORIGINS` (comma-separat
 ## 2. Website on Vercel
 
 1. Sign in at vercel.com with GitHub, **Add New → Project**, import the `GlassBox` repository.
-2. Set **Root Directory** to `glassbox/web`. Vercel picks up [`glassbox/web/vercel.json`](../glassbox/web/vercel.json)
-   (no framework, no install step).
+2. Leave **Root Directory** as `./` and **Framework Preset** as *Other*. Vercel picks up [`vercel.json`](../vercel.json),
+   which publishes `glassbox/web` (no install step, no server code).
 3. Under **Environment Variables** add `GLASSBOX_API_URL` = your Render URL (no trailing slash), e.g.
    `https://glassbox-api-XXXX.onrender.com`.
 4. Deploy. The build step only writes `static/config.js` with that URL; every page then calls the Render API.
