@@ -13,8 +13,10 @@ and updates how much it trusts each source and how confident it should be next t
 
 Built for **SNH'26 · SNH-AI-05 · TrustChain AI: Self-Auditing AI Decision Engine**, on Indian retail loan underwriting.
 
-> **Live website:** the engine + API run on Render (Docker) and the website is served by Vercel; the API also serves the
-> site itself. Run it locally with `make setup data train seed api` and open <http://localhost:8000>, or deploy it with
+> **Live website: <https://glass-box-cyan-two.vercel.app>** (website on Vercel) ·
+> **API: <https://glassbox-api-48ca.onrender.com/docs>** (engine on Render; it also serves the site itself).
+> The engine runs on a free instance that sleeps when idle: the first visit can take up to a minute to wake it.
+> Run it locally with `make setup data train seed api` and open <http://localhost:8000>; deploy your own with
 > [docs/deploy.md](docs/deploy.md).
 > All data is synthetic: no real people, lenders, bureaus or valuers.
 
