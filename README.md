@@ -181,23 +181,23 @@ More detail: [docs/architecture.md](docs/architecture.md) · [docs/decision_trac
 sequenceDiagram
   autonumber
   participant O as Loan officer
-  participant API as GlassBox API
+  participant A as GlassBox API
   participant E as Engine
   participant L as Ledger
-  O->>API: POST /decisions {application_id}
-  API->>E: ingest 7 sources, resolve, score, check policy
-  E->>E: self-audit: could a gap or conflict flip this?
-  E-->>API: verdict, confidence, full DecisionTrace
-  API->>L: append SHA-256(prev hash ‖ trace)
-  API-->>O: trace id + record
-  Note over O,L: six months later
-  O->>API: POST /outcomes {trace_id, bad_6m}
-  API->>E: compare, then counterfactual replay
-  E-->>API: blame shares per source, gap, conflict, model, rule
-  API->>L: append outcome + attribution
-  O->>API: POST /learning/update
-  API->>E: update source trust, confidence, recommendations
-  API->>L: append learning entry
+  O->>A: POST /decisions with an application id
+  A->>E: Ingest 7 sources, resolve, score, check policy
+  E->>E: Self-audit, could a gap or conflict flip this
+  E-->>A: Verdict, confidence and the full DecisionTrace
+  A->>L: Append SHA-256 of previous hash and trace
+  A-->>O: Trace id and record
+  Note over O,L: Six months later
+  O->>A: POST /outcomes with the trace id and what happened
+  A->>E: Compare, then counterfactual replay
+  E-->>A: Blame shares per source, gap, conflict, model, rule
+  A->>L: Append outcome and attribution
+  O->>A: POST /learning/update
+  A->>E: Update source trust, confidence, recommendations
+  A->>L: Append learning entry
 ```
 
 ## Does it actually learn?
