@@ -6,20 +6,38 @@ __pycache__/
 venv/
 .pytest_cache/
 
-# Secrets
+# Secrets and local config (copy .env.example to .env)
 .env
+.env.*
+!.env.example
 *.pem
 *.key
+secrets/
 
 # Generated data & artifacts (reproducible via make)
 data/generated/
 artifacts/*
 !artifacts/.gitkeep
 
-# OS / editor
+# Local ledger and logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Test and coverage output
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# OS / editor / local tooling
 .DS_Store
 .idea/
 .vscode/
+.claude/
+.impeccable/
+node_modules/
 
 # design-kit build state
 glassbox/web/.taste-skill/
