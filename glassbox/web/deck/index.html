@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GlassBox · SNH'26 · SNH-AI-05 TrustChain AI</title>
+<meta name="description" content="GlassBox: a self-auditing AI decision engine for loan underwriting. SNH'26 AI track, SNH-AI-05 TrustChain AI.">
+<meta property="og:title" content="GlassBox · Self-Auditing AI Decision Engine">
+<meta property="og:description" content="Every decision shows its evidence, states its uncertainty and learns from outcomes. SNH'26 · SNH-AI-05.">
+<meta property="og:image" content="img/landing-hero.jpg">
+<meta name="theme-color" content="#111111">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+/* Fixed 1920x1080 stage scaled to any screen. GlassBox lunar-grey + bronze, sharp corners, no gradients. */
+:root {
+  color-scheme: dark;
+  --bg: #111111; --bg2: #161514; --card: #1b1a19; --card2: #211f1d; --line: #2e2b28; --line2: #3d3935;
+  --ink: #f2efea; --muted: #a39c93; --hint: #6f6a63;
+  --bronze: #b39a86; --bronze-2: #a08672; --bronze-ink: #111111;
+  --green: #7fa88a; --amber: #d2aa55; --red: #c2705f; --slate: #7e8798;
+  --f-sans: 'Onest', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --f-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  --pad-x: 120px; --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0a0a; color: var(--ink); font-family: var(--f-sans); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+
+.deck-viewport { position: fixed; inset: 0; overflow: hidden; background: #0a0a0a; }
+.deck-stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; }
+.slide { position: absolute; inset: 0; width: 1920px; height: 1080px; background: var(--bg); overflow: hidden;
+  visibility: hidden; opacity: 0; pointer-events: none; transition: opacity .5s ease, visibility 0s linear .5s; }
+.slide.visible { visibility: visible; opacity: 1; pointer-events: auto; z-index: 1; transition: opacity .5s ease; }
+.slide::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(255,255,255,.022) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.022) 1px, transparent 1px);
+  background-size: 96px 96px; }
+.slide > .in { position: absolute; inset: 0; padding: 84px var(--pad-x) 96px; z-index: 1; }
+
+/* type */
+.kicker { font-family: var(--f-mono); font-size: 18px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: var(--bronze); }
+.title { font-size: 68px; font-weight: 600; line-height: 1.06; letter-spacing: -.025em; margin-top: 18px; max-width: 1600px; text-wrap: balance; }
+.display { font-size: 176px; font-weight: 600; line-height: .92; letter-spacing: -.045em; }
+.lead { font-size: 30px; line-height: 1.45; color: var(--ink); }
+.body { font-size: 24px; line-height: 1.5; color: var(--muted); }
+.sm { font-size: 20px; line-height: 1.45; color: var(--muted); }
+.mono { font-family: var(--f-mono); }
+.label { font-family: var(--f-mono); font-size: 15px; letter-spacing: .14em; text-transform: uppercase; color: var(--hint); }
+.h3 { font-size: 27px; font-weight: 600; line-height: 1.25; color: var(--ink); }
+.b { color: var(--bronze); } .g { color: var(--green); } .a { color: var(--amber); } .r { color: var(--red); }
+em { font-style: normal; color: var(--bronze); }
+
+.foot { position: absolute; left: var(--pad-x); right: var(--pad-x); bottom: 40px; display: flex; justify-content: space-between; font-family: var(--f-mono); font-size: 15px; color: var(--hint); letter-spacing: .06em; z-index: 2; }
+
+/* surfaces */
+.card { background: var(--card); border: 1px solid var(--line); position: relative; }
+.card.hl { border-color: var(--bronze); }
+.card.gr { border-color: rgba(127,168,138,.55); }
+.ico { width: 60px; height: 60px; border-radius: 50%; border: 1px solid var(--bronze); display: grid; place-items: center; color: var(--bronze); flex: none; background: var(--bg); }
+.ico svg { width: 28px; height: 28px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ico.g { border-color: var(--green); color: var(--green); }
+.ico.r { border-color: var(--red); color: var(--red); }
+.ico.sm { width: 50px; height: 50px; } .ico.sm svg { width: 23px; height: 23px; }
+.rule { height: 1px; background: var(--line); }
+.chip { display: inline-flex; align-items: center; height: 46px; padding: 0 22px; border: 1px solid var(--bronze); border-radius: 999px; font-size: 20px; color: var(--ink); background: var(--card); }
+.chip.a { border-color: var(--amber); }
+.tag { font-family: var(--f-mono); font-size: 14px; letter-spacing: .14em; text-transform: uppercase; color: var(--bronze); }
+
+/* motion */
+.rv { opacity: 0; transform: translateY(22px); transition: opacity .7s var(--ease), transform .7s var(--ease); }
+.slide.visible .rv { opacity: 1; transform: none; }
+.rv[data-d="1"]{transition-delay:.05s}.rv[data-d="2"]{transition-delay:.13s}.rv[data-d="3"]{transition-delay:.21s}.rv[data-d="4"]{transition-delay:.29s}
+.rv[data-d="5"]{transition-delay:.37s}.rv[data-d="6"]{transition-delay:.45s}.rv[data-d="7"]{transition-delay:.53s}.rv[data-d="8"]{transition-delay:.61s}
+.rv[data-d="9"]{transition-delay:.69s}.rv[data-d="10"]{transition-delay:.77s}.rv[data-d="11"]{transition-delay:.85s}.rv[data-d="12"]{transition-delay:.93s}
+.stagger > * { opacity: 0; transform: translateY(18px); transition: opacity .6s var(--ease), transform .6s var(--ease); transition-delay: calc(var(--i, 0) * 70ms + 250ms); }
+.slide.visible .stagger > * { opacity: 1; transform: none; }
+.lift { transition: transform .35s var(--ease), border-color .35s ease; }
+.lift:hover { transform: translateY(-3px); border-color: var(--line2); }
+.card.hl.lift:hover { border-color: var(--bronze); }
+
+/* chrome */
+#progress { position: fixed; left: 0; top: 0; height: 3px; background: var(--bronze); z-index: 20; transition: width .45s var(--ease); }
+.controls { position: fixed; right: 18px; top: 14px; display: flex; gap: 8px; align-items: center; z-index: 20; font-family: var(--f-mono); font-size: 13px; color: var(--muted); opacity: .35; transition: opacity .3s; }
+.controls:hover { opacity: 1; }
+.controls button { width: 34px; height: 34px; border: 1px solid #333; background: #161616; color: var(--ink); cursor: pointer; font: inherit; border-radius: 2px; }
+.controls button:hover { border-color: var(--bronze); }
+.controls span { min-width: 56px; text-align: center; }
+#hint { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 10px); background: #1b1a19; border: 1px solid #333; color: var(--muted); font-family: var(--f-mono); font-size: 13px; padding: 10px 16px; z-index: 21; opacity: 0; transition: .4s; pointer-events: none; }
+#hint.show { opacity: 1; transform: translate(-50%, 0); }
+#notes { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(17,17,17,.96); border-top: 1px solid var(--bronze); color: var(--ink); font-size: 16px; line-height: 1.5; padding: 18px 28px 22px; z-index: 19; transform: translateY(100%); transition: transform .35s var(--ease); max-height: 30vh; overflow: auto; }
+#notes.show { transform: none; }
+#notes b { font-family: var(--f-mono); font-size: 12px; letter-spacing: .14em; color: var(--bronze); display: block; margin-bottom: 6px; }
+
+/* ===== slide-specific ===== */
+/* cover */
+.cover-info { width: 860px; margin-top: 56px; }
+.cover-info .row { display: grid; grid-template-columns: 250px 1fr; align-items: center; height: 74px; border-top: 1px solid var(--line); }
+.cover-info .row:last-child { border-bottom: 1px solid var(--line); }
+.cover-info .v { font-size: 27px; font-weight: 500; }
+.chain { position: absolute; right: 120px; top: 120px; width: 620px; }
+.blk { height: 118px; border: 1px solid var(--line); background: var(--card); padding: 18px 24px; position: relative; transition: border-color .4s ease, background .4s ease; }
+.blk + .lnk { height: 34px; width: 1px; margin-left: 52px; background: var(--line2); position: relative; }
+.blk .t { display: flex; justify-content: space-between; font-family: var(--f-mono); font-size: 15px; color: var(--hint); letter-spacing: .08em; }
+.blk .id { font-size: 23px; font-weight: 600; margin-top: 10px; }
+.blk .h { font-family: var(--f-mono); font-size: 15px; color: var(--muted); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.blk .ok { color: var(--green); opacity: 0; transition: opacity .3s; }
+.blk.on { border-color: var(--bronze); background: var(--card2); }
+.blk.done .ok { opacity: 1; }
+.blk.done { border-color: rgba(127,168,138,.5); }
+.chain-state { margin-top: 18px; font-family: var(--f-mono); font-size: 16px; color: var(--muted); display: flex; justify-content: space-between; }
+
+/* pains */
+.pain { display: flex; gap: 26px; align-items: flex-start; }
+/* table */
+.tbl { width: 100%; border-collapse: collapse; }
+.tbl th { text-align: left; font-family: var(--f-mono); font-size: 15px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--bronze); padding: 0 22px 16px; }
+.tbl td { font-size: 22px; line-height: 1.35; padding: 19px 22px; border-top: 1px solid var(--line); color: var(--ink); vertical-align: middle; }
+.tbl tr:nth-child(even) td { background: var(--card); }
+.tbl td:first-child { font-weight: 600; white-space: nowrap; }
+.tbl td.code { font-family: var(--f-mono); font-size: 18px; color: var(--muted); white-space: nowrap; }
+.tbl.dense td { font-size: 21px; padding: 22px 22px; }
+.tbl tbody tr { opacity: 0; transform: translateX(-14px); transition: opacity .55s var(--ease), transform .55s var(--ease); transition-delay: calc(var(--i, 0) * 90ms + 300ms); }
+.slide.visible .tbl tbody tr { opacity: 1; transform: none; }
+.tick { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--green); color: var(--green); font-size: 14px; margin-right: 14px; vertical-align: -4px; }
+
+/* architecture */
+.arch { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.abox { position: absolute; padding: 22px 22px; overflow: hidden; z-index: 2; }
+.abox .h3 { font-size: 23px; margin-top: 16px; }
+.abox .sm { font-size: 17px; margin-top: 8px; line-height: 1.4; }
+.abox::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(179,154,134,.14), transparent); transform: translateX(-100%); pointer-events: none; }
+.slide.visible .abox::after { animation: sweep 1.2s var(--ease) forwards; animation-delay: calc(var(--i, 0) * .12s + .4s); }
+@keyframes sweep { to { transform: translateX(100%); } }
+.wire { fill: none; stroke-width: 2; stroke-dasharray: 600; stroke-dashoffset: 600; }
+.slide.visible .wire { animation: draw 1s var(--ease) forwards; animation-delay: calc(var(--i, 0) * .12s + .6s); }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.pulse { opacity: 0; } .slide.visible .pulse { opacity: 1; transition: opacity .4s 2s; }
+
+/* stats */
+.stat { padding: 30px 32px; }
+.stat .n { font-size: 74px; font-weight: 600; letter-spacing: -.03em; line-height: 1; color: var(--bronze); font-variant-numeric: tabular-nums; }
+.stat .l { font-size: 20px; color: var(--muted); margin-top: 14px; }
+.stack-row { border-top: 1px solid var(--line); padding: 16px 0 18px; }
+.stack-row:last-child { border-bottom: 1px solid var(--line); }
+
+/* screens */
+.shot { background: var(--card); border: 1px solid var(--line); padding: 10px; overflow: hidden; }
+.shot .frame { overflow: hidden; aspect-ratio: 16/10; }
+.shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; transition: transform .6s var(--ease); }
+.shot:hover img { transform: scale(1.03); }
+.links a { justify-self: start; text-decoration: none; border-bottom: 1px solid var(--line2); transition: border-color .3s, color .3s; }
+.links a:hover { color: var(--bronze); border-color: var(--bronze); }
+
+/* lanes */
+.lane { padding: 28px 32px; }
+.steps5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 26px; margin-top: 26px; position: relative; }
+.steps5 > div { height: 92px; border: 1px solid var(--line); background: var(--bg); display: grid; place-items: center; text-align: center; font-size: 19px; font-weight: 600; padding: 0 8px; position: relative; transition: border-color .3s, background .3s; }
+.steps5 > div:not(:last-child)::after { content: "→"; position: absolute; right: -23px; top: 50%; transform: translateY(-50%); color: var(--bronze); font-size: 18px; }
+.steps5 > div.lit { border-color: var(--bronze); background: var(--card2); }
+.chk { display: flex; gap: 14px; align-items: center; font-size: 20px; opacity: .35; transition: opacity .4s; }
+.chk i { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line2); display: grid; place-items: center; font-style: normal; font-size: 14px; color: transparent; transition: .4s; flex: none; }
+.chk.on { opacity: 1; } .chk.on i { border-color: var(--green); color: var(--green); }
+
+/* components */
+.comp { padding: 26px 26px 24px; }
+.comp .num { position: absolute; right: 22px; top: 24px; font-family: var(--f-mono); font-size: 15px; color: var(--hint); }
+.comp .h3 { font-size: 23px; margin-top: 22px; }
+.comp .sm { font-size: 18px; margin-top: 8px; }
+
+/* trace chevrons */
+.chev { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; }
+.chev .c { height: 100px; display: grid; place-items: center; font-size: 21px; font-weight: 600; background: var(--card); border: 1px solid var(--line);
+  clip-path: polygon(0 0, calc(100% - 26px) 0, 100% 50%, calc(100% - 26px) 100%, 0 100%, 26px 50%); transition: background .35s, color .35s; }
+.chev .c:first-child { clip-path: polygon(0 0, calc(100% - 26px) 0, 100% 50%, calc(100% - 26px) 100%, 0 100%); }
+.chev .c.lit { background: var(--bronze); color: var(--bronze-ink); }
+.chev .d { font-size: 17px; line-height: 1.4; color: var(--muted); text-align: center; padding: 18px 10px 0; }
+.ex { padding: 44px 48px; }
+.ex-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 30px; margin-top: 22px; }
+.ex-grid .v { font-size: 40px; font-weight: 600; margin-top: 8px; transition: color .4s; font-variant-numeric: tabular-nums; }
+.switch { display: inline-flex; align-items: center; gap: 14px; cursor: pointer; font-size: 20px; color: var(--ink); user-select: none; background: none; border: 0; font-family: inherit; }
+.switch .tr { width: 58px; height: 32px; border-radius: 999px; border: 1px solid var(--line2); background: var(--bg); position: relative; transition: .35s; }
+.switch .tr::after { content: ""; position: absolute; left: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--muted); transition: .35s var(--ease); }
+.switch[aria-pressed="true"] .tr { border-color: var(--amber); }
+.switch[aria-pressed="true"] .tr::after { left: 30px; background: var(--amber); }
+.verdict { display: inline-block; font-family: var(--f-mono); font-weight: 600; font-size: 28px; padding: 6px 14px; border: 1px solid currentColor; transition: color .4s; }
+
+/* kpis */
+.kpi { display: grid; grid-template-columns: 250px 1fr; align-items: center; padding: 24px 0; border-top: 1px solid var(--line); }
+.kpi:last-of-type { border-bottom: 1px solid var(--line); }
+.kpi .n { font-size: 62px; font-weight: 600; letter-spacing: -.03em; color: var(--bronze); font-variant-numeric: tabular-nums; }
+
+/* value rows */
+.vrow { display: grid; grid-template-columns: 60px 230px 280px 1fr; gap: 28px; align-items: center; padding: 33px 0; border-top: 1px solid var(--line); }
+.vrow:last-child { border-bottom: 1px solid var(--line); }
+.vrow .n { font-size: 46px; font-weight: 600; letter-spacing: -.02em; color: var(--bronze); }
+
+/* demo flow */
+.flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 26px; position: relative; }
+.flow-line { position: absolute; left: 34px; right: calc(100% / 6 - 34px); top: 33px; height: 2px; background: var(--line); }
+.flow-line i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--bronze); transition: width 2.2s var(--ease) .5s; }
+.slide.visible .flow-line i { width: 100%; }
+.dot { width: 68px; height: 68px; border-radius: 50%; background: var(--bronze); color: var(--bronze-ink); display: grid; place-items: center; font-size: 26px; font-weight: 600; position: relative; z-index: 1; }
+.notice { padding: 24px 24px; margin-top: 30px; min-height: 190px; }
+
+/* closing */
+.verify { font-family: var(--f-mono); font-size: 18px; }
+.vbar { height: 4px; background: var(--line); margin-top: 14px; position: relative; overflow: hidden; }
+.vbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--green); }
+.slide.visible .vbar i { animation: fill 2.4s var(--ease) .6s forwards; }
+@keyframes fill { to { width: 100%; } }
+.vdone { opacity: 0; } .slide.visible .vdone { animation: fadein .5s ease 3s forwards; }
+@keyframes fadein { to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; transition-delay: 0s !important; } }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<div class="deck-viewport"><div class="deck-stage" id="stage">
+
+<!-- ========== 01 COVER / BASIC INFORMATION ========== -->
+<section class="slide" data-notes="Introduce yourself and the problem in one line: GlassBox is a loan decision engine that audits itself. The chain on the right is the real idea: every decision is a block, hashed onto the one before it.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">SNH'26 · AI track · SNH-AI-05 TrustChain AI</p>
+    <h1 class="display rv" data-d="2" style="margin-top:44px">GlassBox</h1>
+    <p class="lead rv" data-d="3" style="max-width:880px; margin-top:34px; color:var(--muted)">A self-auditing AI decision engine for loan underwriting. Every decision shows its evidence, states its uncertainty and <em>learns from outcomes.</em></p>
+    <div class="cover-info rv" data-d="4">
+      <div class="row"><span class="label">Full name</span><span class="v">Anandita Thakur</span></div>
+      <div class="row"><span class="label">Track name</span><span class="v">Artificial Intelligence (AI)</span></div>
+      <div class="row"><span class="label">Project ID</span><span class="v">SNH-AI-05</span></div>
+      <div class="row"><span class="label">Project title</span><span class="v">GlassBox: Self-Auditing AI Decision Engine</span></div>
+    </div>
+  </div>
+  <div class="chain rv" data-d="5" id="chain" aria-label="Animated audit ledger: each block is verified in turn"></div>
+  <div class="foot"><span class="links"><a href="https://glass-box-cyan-two.vercel.app" target="_blank" rel="noopener">glass-box-cyan-two.vercel.app</a></span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 02 PROBLEM ========== -->
+<section class="slide" data-notes="The problem is not accuracy alone. Today's lending models cannot show evidence, do not know when they don't know, and never learn which input was wrong.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">02 · Problem statement</p>
+    <h2 class="title rv" data-d="2">Lending AI decides, but it cannot show why</h2>
+    <div style="display:grid; grid-template-columns: 1fr 760px; gap:80px; margin-top:56px">
+      <div>
+        <p class="lead rv" data-d="3">Retail lenders approve loans with models that return a score and nothing else. When sources disagree, a document is missing or a payslip is forged, the model answers with the same confidence. After a loan goes bad, nobody can say which input caused it.</p>
+        <div class="stagger" style="display:grid; gap:34px; margin-top:52px">
+          <div class="pain" style="--i:0"><div class="ico r"><svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.1A9.8 9.8 0 0112 5c5 0 9 5 9 7a11 11 0 01-2.5 3.4M6.2 6.2C4.2 7.6 3 9.9 3 12c0 2 4 7 9 7a9 9 0 004.1-1"/></svg></div><div><div class="h3">Opaque</div><p class="sm" style="margin-top:6px">A score with no evidence trail. An officer cannot defend it and an auditor cannot replay it.</p></div></div>
+          <div class="pain" style="--i:1"><div class="ico r"><svg viewBox="0 0 24 24"><path d="M12 14l4-4M3.3 17a9 9 0 1117.4 0"/><circle cx="12" cy="14" r="1.2"/></svg></div><div><div class="h3">Overconfident</div><p class="sm" style="margin-top:6px">Confidence does not drop when evidence conflicts or is missing.</p></div></div>
+          <div class="pain" style="--i:2"><div class="ico r"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 109-9 9.7 9.7 0 00-6.7 2.8L3 8M3 3v5h5"/></svg></div><div><div class="h3">Static</div><p class="sm" style="margin-top:6px">Outcomes arrive months later and never change how the next file is judged.</p></div></div>
+        </div>
+      </div>
+      <div class="card rv" data-d="4" style="padding:40px 44px">
+        <p class="tag">Why it matters</p>
+        <div class="stagger" style="display:grid; gap:36px; margin-top:34px">
+          <div class="pain" style="--i:3"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M12 3v18M5 21h14M6 7l-3 7a3 3 0 006 0zM18 7l-3 7a3 3 0 006 0zM6 7h12M12 3l-6 4M12 3l6 4"/></svg></div><div><div class="h3" style="font-size:24px">Compliance</div><p class="sm" style="margin-top:4px">Lenders must explain a decline and keep a record that holds up in review.</p></div></div>
+          <div class="pain" style="--i:4"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M6 4h12M6 9h12M14 4c3 0 4 2.5 4 5s-2 5-6 5H7l8 7"/></svg></div><div><div class="h3" style="font-size:24px">Credit loss</div><p class="sm" style="margin-top:4px">One forged payslip that gets auto-approved is a direct loss.</p></div></div>
+          <div class="pain" style="--i:5"><div class="ico sm"><svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><path d="M2 21v-1a6 6 0 0110-4.5"/><circle cx="17.5" cy="16.5" r="4.5"/><path d="M17.5 14.5v2l1.5 1"/></svg></div><div><div class="h3" style="font-size:24px">Operations</div><p class="sm" style="margin-top:4px">Every unclear file lands in a human queue with no reason attached.</p></div></div>
+          <div class="pain" style="--i:6"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></div><div><div class="h3" style="font-size:24px">Trust</div><p class="sm" style="margin-top:4px">Applicants get a bare "no", with no condition they could meet.</p></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 03 USERS + CHALLENGE ========== -->
+<section class="slide" data-notes="Six groups touch a loan decision. GlassBox gives each one something specific. The mapped challenge is SNH-AI-05, TrustChain AI.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">02 · Target users and mapped challenge</p>
+    <h2 class="title rv" data-d="2">Built for the people who sign off on a loan</h2>
+    <div style="display:grid; grid-template-columns: 1fr 600px; gap:40px; margin-top:56px">
+      <div class="stagger" style="display:grid; grid-template-columns:1fr 1fr; gap:24px">
+        <div class="card lift" style="--i:0; padding:36px 30px; display:flex; gap:22px"><div class="ico sm"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21v-1a8 8 0 0116 0v1M12 13v4"/></svg></div><div><div class="h3" style="font-size:24px">Credit officers</div><p class="sm" style="margin-top:6px">Read one record instead of re-pulling seven sources</p></div></div>
+        <div class="card lift" style="--i:1; padding:36px 30px; display:flex; gap:22px"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 15l4-4 3 3 6-7"/></svg></div><div><div class="h3" style="font-size:24px">Risk and model teams</div><p class="sm" style="margin-top:6px">Calibration, drift and blame, measured every month</p></div></div>
+        <div class="card lift" style="--i:2; padding:36px 30px; display:flex; gap:22px"><div class="ico sm"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 3v3h6V3M9 13l2 2 4-4"/></svg></div><div><div class="h3" style="font-size:24px">Compliance and audit</div><p class="sm" style="margin-top:6px">A ledger that proves nothing was edited later</p></div></div>
+        <div class="card lift" style="--i:3; padding:36px 30px; display:flex; gap:22px"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V10M19 21V10M9 21V10M15 21V10M2 10l10-6 10 6z"/></svg></div><div><div class="h3" style="font-size:24px">Regulators</div><p class="sm" style="margin-top:6px">Replayable reasons for every approval and decline</p></div></div>
+        <div class="card lift" style="--i:4; padding:36px 30px; display:flex; gap:22px"><div class="ico sm"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg></div><div><div class="h3" style="font-size:24px">Applicants</div><p class="sm" style="margin-top:6px">Specific reasons and conditions they can actually meet</p></div></div>
+        <div class="card lift" style="--i:5; padding:36px 30px; display:flex; gap:22px"><div class="ico sm"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg></div><div><div class="h3" style="font-size:24px">Operations</div><p class="sm" style="margin-top:6px">Only uncertain files reach a human, with the gap named</p></div></div>
+      </div>
+      <div class="card hl rv" data-d="5" style="padding:44px 46px">
+        <p class="tag">Mapped hackathon challenge</p>
+        <div style="font-size:84px; font-weight:600; letter-spacing:-.03em; margin-top:34px; line-height:1">SNH-AI-05</div>
+        <div class="b" style="font-size:36px; font-weight:600; margin-top:14px">TrustChain AI</div>
+        <p class="body" style="color:var(--ink); margin-top:30px; font-size:23px">A self-auditing AI decision engine that records evidence, reasoning, uncertainty, conflicts, policy and outcome for every decision, then learns from what actually happened.</p>
+        <p class="sm" style="margin-top:34px">Domain: Indian retail loan underwriting, personal and home loans, in INR.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 04 REQUIREMENT MAP ========== -->
+<section class="slide" data-notes="Every output the problem statement asks for is a real module in the repo, with tests.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">02 · Mapped challenge</p>
+    <h2 class="title rv" data-d="2">Every output SNH‑AI‑05 asks for is a working module</h2>
+    <table class="tbl" style="margin-top:50px">
+      <thead><tr><th style="width:360px">Required output</th><th>How GlassBox delivers it</th><th style="width:300px">Code</th></tr></thead>
+      <tbody>
+        <tr style="--i:0"><td><span class="tick">✓</span>Decision engine</td><td>Five verdicts from evidence, a calibrated model, a YAML policy pack and a self-audit gate</td><td class="code">glassbox/decision</td></tr>
+        <tr style="--i:1"><td><span class="tick">✓</span>Evidence graph</td><td>A typed graph per decision: sources, facts, conflicts, gaps, rules, verdict, outcome, blame</td><td class="code">glassbox/graph</td></tr>
+        <tr style="--i:2"><td><span class="tick">✓</span>Confidence mechanism</td><td>Calibrated risk, conformal sets, ensemble disagreement and a learned P(decision is correct)</td><td class="code">glassbox/confidence</td></tr>
+        <tr style="--i:3"><td><span class="tick">✓</span>Audit trail</td><td>SHA-256 hash-chained ledger with Ed25519-signed checkpoints, verifiable in the browser</td><td class="code">glassbox/trace</td></tr>
+        <tr style="--i:4"><td><span class="tick">✓</span>Outcome feedback</td><td>Outcomes appended as linked records and compared with what was predicted</td><td class="code">glassbox/outcomes</td></tr>
+        <tr style="--i:5"><td><span class="tick">✓</span>Error attribution</td><td>Counterfactual replay fixes one ingredient at a time and assigns the blame</td><td class="code">glassbox/attribution</td></tr>
+      </tbody>
+    </table>
+    <p class="rv mono" data-d="8" style="margin-top:34px; font-size:18px; color:var(--bronze); letter-spacing:.04em">APPROVE · CONDITIONAL_APPROVE · REJECT · ESCALATE_TO_HUMAN · INSUFFICIENT_EVIDENCE</p>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 05 ARCHITECTURE ========== -->
+<section class="slide" data-notes="Walk the top row left to right. Then the green loop: outcomes feed attribution, attribution feeds the learning loop, and that changes how much each source is trusted next month.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">03 · Solution architecture</p>
+    <h2 class="title rv" data-d="2">One pipeline from raw evidence to a sealed decision</h2>
+  </div>
+  <div class="arch" id="arch">
+    <svg width="1920" height="1080" style="position:absolute; inset:0; z-index:1; pointer-events:none">
+      <defs>
+        <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b39a86"/></marker>
+        <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7fa88a"/></marker>
+      </defs>
+      <g stroke="#b39a86">
+        <path class="wire" style="--i:1" d="M372 455 H404" marker-end="url(#ab)"/>
+        <path class="wire" style="--i:2" d="M658 455 H690" marker-end="url(#ab)"/>
+        <path class="wire" style="--i:3" d="M944 455 H976" marker-end="url(#ab)"/>
+        <path class="wire" style="--i:4" d="M1230 455 H1262" marker-end="url(#ab)"/>
+        <path class="wire" style="--i:5" d="M1516 455 H1548" marker-end="url(#ab)"/>
+        <path class="wire" style="--i:7" d="M1675 580 V672" marker-end="url(#ab)"/>
+      </g>
+      <g stroke="#7fa88a">
+        <path class="wire" style="--i:6" d="M1389 580 V672" marker-end="url(#ag)"/>
+        <path class="wire" style="--i:7" d="M1224 778 H1194" marker-end="url(#ag)"/>
+        <path class="wire" style="--i:8" d="M858 778 H828" marker-end="url(#ag)"/>
+        <path class="wire" style="--i:9" d="M590 672 V628 H531 V586" marker-end="url(#ag)"/>
+      </g>
+      <path id="loopPath" d="M1389 580 V676 M1389 676 V700 H1224 V778 H492 V672 H590 V628 H531 V586" fill="none" stroke="none"/>
+      <circle class="pulse" r="6" fill="#7fa88a"><animateMotion dur="5s" repeatCount="indefinite" path="M1389 580 V676 H1389 V778 H858 H600 V672 V628 H531 V586"/></circle>
+      <circle class="pulse" r="5" fill="#b39a86"><animateMotion dur="3.6s" repeatCount="indefinite" path="M120 455 H1800"/></circle>
+    </svg>
+    <div class="card abox lift" style="--i:0; left:120px; top:330px; width:252px; height:250px"><div class="ico sm"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></div><div class="h3">Evidence sources</div><p class="sm">7 sources, 16 providers: form, bureau, bank, income, employer, KYC, valuer</p></div>
+    <div class="card abox lift" style="--i:1; left:406px; top:330px; width:252px; height:250px"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg></div><div class="h3">Evidence layer</div><p class="sm">Facts with provenance, conflicts and missing gaps</p></div>
+    <div class="card abox lift" style="--i:2; left:692px; top:330px; width:252px; height:250px"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg></div><div class="h3">Risk model</div><p class="sm">LightGBM, calibration, conformal sets, TreeSHAP</p></div>
+    <div class="card abox lift" style="--i:3; left:978px; top:330px; width:252px; height:250px"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg></div><div class="h3">Policy + self-audit</div><p class="sm">YAML rules with precedence, then an audit gate</p></div>
+    <div class="card hl abox lift" style="--i:4; left:1264px; top:330px; width:252px; height:250px"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M14 13l-7.5 7.5a2.1 2.1 0 01-3-3L11 10M16 16l6-6M8 8l6-6M9 7l8 8M21 11l-8-8"/></svg></div><div class="h3">Decision + trace</div><p class="sm">Five verdicts, a seven-part trace and the evidence graph</p></div>
+    <div class="card abox lift" style="--i:5; left:1550px; top:330px; width:250px; height:250px"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l-1.7 1.7M14 11a5 5 0 00-7.5-.5l-3 3a5 5 0 007 7l1.7-1.7"/></svg></div><div class="h3">Ledger</div><p class="sm">SHA-256 chain, Ed25519-signed checkpoints</p></div>
+
+    <div class="card gr abox lift" style="--i:8; left:492px; top:676px; width:336px; height:204px"><div style="display:flex; gap:16px; align-items:center"><div class="ico sm g"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 01-15 6.7L3 16M3 12a9 9 0 0115-6.7L21 8M21 3v5h-5M3 21v-5h5"/></svg></div><div class="h3" style="margin:0">Learning loop</div></div><p class="sm" style="margin-top:14px">Beta source trust and the confidence model update every month</p></div>
+    <div class="card gr abox lift" style="--i:7; left:858px; top:676px; width:336px; height:204px"><div style="display:flex; gap:16px; align-items:center"><div class="ico sm g"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></svg></div><div class="h3" style="margin:0">Counterfactual blame</div></div><p class="sm" style="margin-top:14px">Re-run with one ingredient fixed at a time to find the cause</p></div>
+    <div class="card gr abox lift" style="--i:6; left:1224px; top:676px; width:330px; height:204px"><div style="display:flex; gap:16px; align-items:center"><div class="ico sm g"><svg viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2M5.5 5.1L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.5-6.9A2 2 0 0016.8 4H7.2a2 2 0 00-1.7 1.1z"/></svg></div><div class="h3" style="margin:0">Outcomes</div></div><p class="sm" style="margin-top:14px">Repayment, reviews and QC audits arrive months later</p></div>
+    <div class="card hl abox lift" style="--i:9; left:1584px; top:676px; width:216px; height:204px"><div class="ico sm"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 010 20M12 2a15 15 0 000 20"/></svg></div><div class="h3" style="font-size:20px">FastAPI · 27 routes</div><p class="sm" style="font-size:16px">Website and console</p></div>
+    <p class="rv" data-d="10" style="position:absolute; left:120px; top:920px; font-size:21px; color:var(--muted)"><b class="b">Decision path</b> is deterministic and reproducible. &nbsp; <b class="g">Learning path</b> closes the loop from outcomes back into source trust and confidence.</p>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 06 WHAT WE BUILT ========== -->
+<section class="slide" data-notes="Everything here was built during the hackathon and runs live today.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">03 · Built during the hackathon</p>
+    <h2 class="title rv" data-d="2">What we built, end to end</h2>
+    <div style="display:grid; grid-template-columns: 920px 1fr; gap:90px; margin-top:54px">
+      <div>
+        <div class="stagger" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:22px">
+          <div class="card stat" style="--i:0"><div class="n" data-count="96">96</div><div class="l">tests passing in CI</div></div>
+          <div class="card stat" style="--i:1"><div class="n" data-count="27">27</div><div class="l">API routes (FastAPI)</div></div>
+          <div class="card stat" style="--i:2"><div class="n" data-count="5.5" data-dec="1" data-pre="~" data-suf="k">~5.5k</div><div class="l">lines of Python</div></div>
+          <div class="card stat" style="--i:3"><div class="n" data-count="14.5" data-dec="1" data-suf="k">14.5k</div><div class="l">synthetic loan applications</div></div>
+          <div class="card stat" style="--i:4"><div class="n" data-count="18">18</div><div class="l">monthly cohorts replayed</div></div>
+          <div class="card stat" style="--i:5"><div class="n" data-count="16">16</div><div class="l">data providers, 7 sources</div></div>
+        </div>
+        <ul class="rv" data-d="6" style="list-style:none; margin-top:40px; display:grid; gap:14px; font-size:21px; color:var(--ink)">
+          <li><span class="b">—</span>&nbsp; Synthetic Indian lending world with hidden source reliability and three regime shifts</li>
+          <li><span class="b">—</span>&nbsp; Evidence engine, risk model, policy pack, decision engine and hash-chained ledger</li>
+          <li><span class="b">—</span>&nbsp; Outcome feedback, counterfactual blame and a monthly learning loop</li>
+          <li><span class="b">—</span>&nbsp; Live website, operator console and a dry-run stress test</li>
+        </ul>
+      </div>
+      <div class="rv" data-d="4">
+        <p class="tag" style="margin-bottom:18px">Key technologies</p>
+        <div class="stack-row"><div class="h3" style="font-size:23px">Machine learning</div><p class="sm" style="margin-top:4px">LightGBM 4.7 · scikit-learn 1.9 · NumPy · pandas · SciPy</p></div>
+        <div class="stack-row"><div class="h3" style="font-size:23px">Backend</div><p class="sm" style="margin-top:4px">Python 3.11 · FastAPI · Pydantic v2 · SQLite · networkx · Ed25519</p></div>
+        <div class="stack-row"><div class="h3" style="font-size:23px">Frontend</div><p class="sm" style="margin-top:4px">Vanilla ES modules · GSAP · Lenis · vis-network · Web Crypto API</p></div>
+        <div class="stack-row"><div class="h3" style="font-size:23px">Delivery</div><p class="sm" style="margin-top:4px">Docker · Render (API) · Vercel (site) · GitHub Actions CI · pytest</p></div>
+        <div class="stack-row"><div class="h3" style="font-size:23px">Optional GenAI</div><p class="sm" style="margin-top:4px">Anthropic Claude API, narration only, off in the live deploy</p></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 07 SCREENS ========== -->
+<section class="slide" data-notes="Everything on this slide is live. The API sleeps on the free tier, so open the site a minute before the demo.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">03 · What you can open today</p>
+    <h2 class="title rv" data-d="2">A live website and an operator console</h2>
+    <div class="stagger" style="display:grid; grid-template-columns: repeat(4, 1fr); gap:28px; margin-top:54px">
+      <div style="--i:0"><div class="shot"><div class="frame"><img src="img/landing-hero.jpg" alt="GlassBox landing page"></div></div><div class="h3" style="margin-top:24px">Landing</div><p class="sm" style="margin-top:6px">A live decision from the engine, with its sources</p></div>
+      <div style="--i:1"><div class="shot"><div class="frame"><img src="img/console-stress.jpg" alt="Stress test screen"></div></div><div class="h3" style="margin-top:24px">Stress test</div><p class="sm" style="margin-top:6px">Add a trick to an applicant and watch the verdict move</p></div>
+      <div style="--i:2"><div class="shot"><div class="frame"><img src="img/console-record.jpg" alt="Decision record screen"></div></div><div class="h3" style="margin-top:24px">Decision record</div><p class="sm" style="margin-top:6px">Seven-part trace and the evidence graph</p></div>
+      <div style="--i:3"><div class="shot"><div class="frame"><img src="img/console-audit.jpg" alt="Audit ledger screen"></div></div><div class="h3" style="margin-top:24px">Audit ledger</div><p class="sm" style="margin-top:6px">Tamper with a block and watch the chain break</p></div>
+    </div>
+    <div class="card hl rv links" data-d="7" style="margin-top:46px; padding:30px 40px; display:grid; grid-template-columns: 1fr 520px; gap:40px; align-items:center">
+      <div style="display:grid; grid-template-columns: 150px 1fr; row-gap:12px; font-size:23px">
+        <span class="label" style="align-self:center">Website</span><a href="https://glass-box-cyan-two.vercel.app" target="_blank" rel="noopener">glass-box-cyan-two.vercel.app</a>
+        <span class="label" style="align-self:center">API docs</span><a href="https://glassbox-api-48ca.onrender.com/docs" target="_blank" rel="noopener">glassbox-api-48ca.onrender.com/docs</a>
+        <span class="label" style="align-self:center">Source</span><a href="https://github.com/AnanditaThakut07/GlassBox" target="_blank" rel="noopener">github.com/AnanditaThakut07/GlassBox</a>
+      </div>
+      <p class="sm">The free API sleeps when idle. The first request can take about a minute, then it answers in under a second.</p>
+    </div>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 08 AI APPROACH ========== -->
+<section class="slide" data-anim="lanes" data-notes="Judges may expect an LLM-first project. Our point: in lending, the LLM must not decide. It only rewrites an explanation, and a guard throws the rewrite away unless every fact matches the trace.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">04 · Track-specific: AI approach</p>
+    <h2 class="title rv" data-d="2">Predictive AI decides. Generative AI only explains.</h2>
+    <div style="display:grid; grid-template-columns: 720px 1fr; gap:70px; margin-top:52px">
+      <div>
+        <p class="lead rv" data-d="3" style="font-size:27px">GlassBox is a decision-intelligence system on tabular evidence. The verdict comes from a calibrated ML model, uncertainty quantification and explicit policy. A language model is kept out of the decision path on purpose.</p>
+        <div class="stagger" style="display:flex; flex-wrap:wrap; gap:14px; margin-top:40px">
+          <span class="chip" style="--i:0">Tabular ML</span><span class="chip" style="--i:1">Uncertainty quantification</span><span class="chip" style="--i:2">Explainable AI (TreeSHAP)</span>
+          <span class="chip" style="--i:3">Counterfactual attribution</span><span class="chip" style="--i:4">Online Bayesian learning</span><span class="chip" style="--i:5">Anomaly detection</span>
+          <span class="chip a" style="--i:6">GenAI: narration only, guarded</span>
+        </div>
+        <p class="sm rv" data-d="8" style="margin-top:40px">Not used: RAG, vector search, agents, computer vision or speech. The evidence is structured, so retrieval would add risk without adding signal.</p>
+      </div>
+      <div style="display:grid; gap:28px; align-content:start">
+        <div class="card hl lane rv" data-d="4">
+          <p class="tag">Decision path · deterministic, reproducible</p>
+          <div class="steps5" id="steps5"><div>Evidence</div><div>Risk + uncertainty</div><div>Policy</div><div>Self-audit</div><div>Verdict</div></div>
+          <p class="sm" style="margin-top:22px">Same input, same verdict, same hash. Sealed in the ledger.</p>
+        </div>
+        <div class="card lane rv" data-d="5" style="border-color:var(--amber)">
+          <p class="tag a">Narration path · optional Claude rewrite</p>
+          <div id="checks" style="display:grid; grid-template-columns:1fr 1fr; gap:18px 30px; margin-top:24px">
+            <div class="chk"><i>✓</i>Verdict code matches the trace</div>
+            <div class="chk"><i>✓</i>Every number appears in the trace</div>
+            <div class="chk"><i>✓</i>No entity the trace does not name</div>
+            <div class="chk"><i>✓</i>No promises like "guaranteed"</div>
+          </div>
+          <p class="sm" style="margin-top:24px">If any check fails, the grounded template text is shown instead. The LLM can never change a verdict.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 09 AI COMPONENTS ========== -->
+<section class="slide" data-notes="Ten components. The first seven decide and explain a single file; the last three learn from outcomes across files.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">04 · AI-powered components</p>
+    <h2 class="title rv" data-d="2">Ten AI components, each with one job</h2>
+    <div class="stagger" style="display:grid; grid-template-columns: repeat(5, 1fr); gap:24px; margin-top:52px">
+      <div class="card comp lift" style="--i:0"><span class="num">01</span><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M12 22v-6M5 16h14L12 2z"/></svg></div><div class="h3">Monotone LightGBM</div><p class="sm">P(default) with credit-sensible directions</p></div>
+      <div class="card comp lift" style="--i:1"><span class="num">02</span><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></div><div class="h3">Platt calibration</div><p class="sm">Probabilities that mean what they say</p></div>
+      <div class="card comp lift" style="--i:2"><span class="num">03</span><div class="ico sm"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="1"/><path d="M16 8V4a1 1 0 00-1-1H4a1 1 0 00-1 1v11a1 1 0 001 1h4"/></svg></div><div class="h3">Bootstrap ensemble</div><p class="sm">Spread across five models is uncertainty</p></div>
+      <div class="card comp lift" style="--i:3"><span class="num">04</span><div class="ico sm"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></div><div class="h3">Conformal sets</div><p class="sm">90% sets flag files the model can't separate</p></div>
+      <div class="card comp lift" style="--i:4"><span class="num">05</span><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 001.7 3h17a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0zM12 9v4M12 17h.01"/></svg></div><div class="h3">IsolationForest</div><p class="sm">Flags applicants unlike anything seen</p></div>
+      <div class="card comp lift" style="--i:5"><span class="num">06</span><div class="ico sm"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-4h14v4"/></svg></div><div class="h3">TreeSHAP to facts</div><p class="sm">Each driver traced back to a source document</p></div>
+      <div class="card comp lift" style="--i:6"><span class="num">07</span><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div><div class="h3">Self-audit gate</div><p class="sm">Blocks verdicts the evidence cannot support</p></div>
+      <div class="card gr comp lift" style="--i:7"><span class="num">08</span><div class="ico sm g"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 9v6M18 9a9 9 0 01-9 9"/></svg></div><div class="h3">Counterfactual blame</div><p class="sm">Names the ingredient behind each error</p></div>
+      <div class="card gr comp lift" style="--i:8"><span class="num">09</span><div class="ico sm g"><svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><path d="M2 21v-1a7 7 0 0111-5.7M17 13l4 1.5v3c0 2-4 3.5-4 3.5s-4-1.5-4-3.5v-3z"/></svg></div><div class="h3">Beta source trust</div><p class="sm">Learns which providers lie, month by month</p></div>
+      <div class="card gr comp lift" style="--i:9"><span class="num">10</span><div class="ico sm g"><svg viewBox="0 0 24 24"><path d="M19 5L5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg></div><div class="h3">Learned confidence</div><p class="sm">P(decision is correct), retrained on outcomes</p></div>
+    </div>
+    <p class="rv" data-d="10" style="margin-top:34px; font-size:20px; color:var(--muted)"><b class="b">Bronze:</b> decide and explain one file. &nbsp;&nbsp; <b class="g">Green:</b> learn from outcomes across files.</p>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 10 TRACE ========== -->
+<section class="slide" data-anim="trace" data-notes="Every decision carries this seven-part trace. The switch replays the stress test: the same applicant with a forged payslip goes from APPROVE to ESCALATE_TO_HUMAN. Click it to toggle.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">04 · Audit trail</p>
+    <h2 class="title rv" data-d="2">Every decision carries a seven-part trace</h2>
+    <div class="rv" data-d="3" style="margin-top:70px">
+      <div class="chev" id="chev">
+        <div class="c">Evidence</div><div class="c">Reasoning</div><div class="c">Uncertainty</div><div class="c">Conflicts</div><div class="c">Policy</div><div class="c">Decision</div><div class="c">Outcome</div>
+      </div>
+      <div class="chev" style="margin-top:0">
+        <div class="d">Each fact with source, freshness, trust and SHAP weight</div><div class="d">Ordered steps from ingest to verdict</div><div class="d">Risk, conformal set, disagreement, novelty</div><div class="d">Who claimed what, and which claim won</div><div class="d">Every rule: pass, fail, waived, not evaluable</div><div class="d">Verdict, confidence, conditions, reason</div><div class="d">What happened, linked later, with blame</div>
+      </div>
+    </div>
+    <div class="card hl ex rv" data-d="5" style="margin-top:70px">
+      <div style="display:flex; justify-content:space-between; align-items:center">
+        <p class="tag">Worked example · Priya, salaried, personal loan</p>
+        <button class="switch" id="trick" aria-pressed="false"><span class="tr"></span>Inflated payslip</button>
+      </div>
+      <div class="ex-grid">
+        <div><p class="label">Payslip says</p><div class="v">₹1,10,000 / mo</div></div>
+        <div><p class="label">Bank credits show</p><div class="v" id="exBank">₹1,10,000 / mo</div></div>
+        <div><p class="label">Conflict</p><div class="v" id="exConf" style="color:var(--muted)">None</div></div>
+        <div><p class="label">Verdict</p><div style="margin-top:8px"><span class="verdict" id="exVerdict" style="color:var(--green)">APPROVE</span></div></div>
+      </div>
+      <p class="body" id="exNote" style="color:var(--ink); margin-top:34px; font-size:24px">Every source agrees. Decided in 11 ms on CPU and sealed in the ledger.</p>
+    </div>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 11 IMPACT ========== -->
+<section class="slide" data-notes="Both arms see identical applications and identical outcomes; only the learning loop differs. Synthetic data, so every number is recomputed by make replay.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">05 · Measured impact</p>
+    <h2 class="title rv" data-d="2">Learning keeps the engine calibrated</h2>
+    <div style="display:grid; grid-template-columns: 1040px 1fr; gap:70px; margin-top:46px">
+      <div class="card rv" data-d="3" style="padding:30px 34px 22px">
+        <div style="display:flex; justify-content:space-between; align-items:baseline">
+          <div class="h3" style="font-size:22px">Decision-confidence calibration error (ECE) by month</div><span class="label">lower is better</span>
+        </div>
+        <canvas id="ece" width="970" height="460" style="margin-top:14px; display:block"></canvas>
+        <p class="sm" style="font-size:17px; margin-top:10px">Hidden shifts the engine is never told about: valuer inflation (month 5), forged-payslip ring (month 6), gig-income shock (month 9).</p>
+      </div>
+      <div class="rv" data-d="4">
+        <div class="kpi"><div class="n" data-count="58" data-pre="−" data-suf="%">−58%</div><div><div class="h3" style="font-size:22px">confidence error, 18 months</div><p class="sm mono" style="font-size:17px; margin-top:4px">ECE 0.080 → 0.034</p></div></div>
+        <div class="kpi"><div class="n" data-count="73" data-pre="−" data-suf="%">−73%</div><div><div class="h3" style="font-size:22px">after the hidden shifts</div><p class="sm mono" style="font-size:17px; margin-top:4px">ECE 0.083 → 0.022</p></div></div>
+        <div class="kpi"><div class="n" data-count="12.7" data-dec="1" data-pre="₹" data-suf=" L">₹12.7 L</div><div><div class="h3" style="font-size:22px">less lost on bad approvals</div><p class="sm mono" style="font-size:17px; margin-top:4px">₹146.6 L → ₹133.9 L</p></div></div>
+        <div class="kpi"><div class="n" data-count="48" data-pre="−" data-suf="%">−48%</div><div><div class="h3" style="font-size:22px">error in learned source trust</div><p class="sm mono" style="font-size:17px; margin-top:4px">MAE 0.092 → 0.048</p></div></div>
+        <p class="sm" style="font-size:17px; margin-top:20px">Net value stays level (₹257.8 L vs ₹256.1 L per 1,000 applications). The gain is trust you can measure, not extra volume.</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 12 EXPECTED VALUE ========== -->
+<section class="slide" data-notes="What changes for a lender on day one: efficiency, productivity, scale, experience and assurance.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">05 · Expected impact and value</p>
+    <h2 class="title rv" data-d="2">What a lender gets on day one</h2>
+    <div class="stagger" style="margin-top:52px">
+      <div class="vrow" style="--i:0"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9z"/></svg></div><div class="h3">Efficiency</div><div class="n">35%</div><p class="body" style="color:var(--ink); font-size:22px">of files auto-approved with a full trace. Humans see only the 27% the engine flags, each with the gap named.</p></div>
+      <div class="vrow" style="--i:1"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8zM14 2v6h6M8 13h8M8 17h5"/></svg></div><div class="h3">Productivity</div><div class="n">1 page</div><p class="body" style="color:var(--ink); font-size:22px">replaces re-pulling seven sources: evidence, conflicts, policy and reasons in one record.</p></div>
+      <div class="vrow" style="--i:2"><div class="ico sm"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="8" rx="1"/><rect x="2" y="13" width="20" height="8" rx="1"/><path d="M6 7h.01M6 17h.01"/></svg></div><div class="h3">Scale</div><div class="n">11–18 ms</div><p class="body" style="color:var(--ink); font-size:22px">per decision on one CPU core, and about 0.5 s through the live free-tier API.</p></div>
+      <div class="vrow" style="--i:3"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></div><div class="h3">Experience</div><div class="n">Reasons</div><p class="body" style="color:var(--ink); font-size:22px">and named conditions instead of a bare decline. INSUFFICIENT_EVIDENCE says exactly what to upload.</p></div>
+      <div class="vrow" style="--i:4"><div class="ico sm"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4"/></svg></div><div class="h3">Assurance</div><div class="n">1 click</div><p class="body" style="color:var(--ink); font-size:22px">proves no decision was edited: the browser re-hashes the chain and checks the signatures.</p></div>
+    </div>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 13 DIFFERENTIATORS ========== -->
+<section class="slide" data-notes="Six things most AI lending demos don't do.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">05 · Key differentiators</p>
+    <h2 class="title rv" data-d="2">What makes GlassBox different</h2>
+    <div class="stagger" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:30px; margin-top:64px">
+      <div class="card lift" style="--i:0; padding:48px 40px 46px"><div class="ico"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 007.5.5l3-3a5 5 0 00-7-7l-1.7 1.7M14 11a5 5 0 00-7.5-.5l-3 3a5 5 0 007 7l1.7-1.7"/></svg></div><div class="h3" style="margin-top:26px">Tamper-evident by design</div><p class="sm" style="margin-top:10px">A hash chain plus Ed25519 checkpoints. Anyone can verify it in the browser without trusting our server.</p></div>
+      <div class="card lift" style="--i:1; padding:48px 40px 46px"><div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 015.8 1c0 2-3 3-3 3M12 17h.01"/></svg></div><div class="h3" style="margin-top:26px">"I don't know" is a verdict</div><p class="sm" style="margin-top:10px">INSUFFICIENT_EVIDENCE and ESCALATE name the exact gap that could flip the decision.</p></div>
+      <div class="card lift" style="--i:2; padding:48px 40px 46px"><div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0M3 8h3M18 8h3"/></svg></div><div class="h3" style="margin-top:26px">Learns which sources lie</div><p class="sm" style="margin-top:10px">Per-provider trust is updated from outcomes, without retraining the risk model.</p></div>
+      <div class="card lift" style="--i:3; padding:48px 40px 46px"><div class="ico"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 9v6M18 9a9 9 0 01-9 9"/></svg></div><div class="h3" style="margin-top:26px">Blame, not just accuracy</div><p class="sm" style="margin-top:10px">Counterfactual replay names the cause of each bad decision: a source, a gap, the model or the policy.</p></div>
+      <div class="card lift" style="--i:4; padding:48px 40px 46px"><div class="ico"><svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="1"/><path d="M8 11V7a4 4 0 018 0v4"/></svg></div><div class="h3" style="margin-top:26px">The LLM can't move a verdict</div><p class="sm" style="margin-top:10px">The core is deterministic. Narration is grounded against the trace or thrown away.</p></div>
+      <div class="card lift" style="--i:5; padding:48px 40px 46px"><div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="1"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div><div class="h3" style="margin-top:26px">Proven over time</div><p class="sm" style="margin-top:10px">An 18-month replay against a frozen baseline with three hidden shocks, not a single test split.</p></div>
+    </div>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 14 DEMO FLOW ========== -->
+<section class="slide" data-notes="The demo video follows exactly these six steps.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">05 · Demo flow</p>
+    <h2 class="title rv" data-d="2">Demo flow: what the jury should notice</h2>
+    <div class="flow stagger" style="margin-top:80px">
+      <div class="flow-line"><i></i></div>
+      <div style="--i:0"><div class="dot">1</div><div class="h3" style="margin-top:26px">Landing</div><p class="sm" style="margin-top:8px; min-height:118px">The hero window shows a real decision from the engine, with its sources.</p><div class="card hl notice"><p class="tag">Notice</p><div class="h3" style="font-size:21px; margin-top:10px">Live API data, not a mock</div></div></div>
+      <div style="--i:1"><div class="dot">2</div><div class="h3" style="margin-top:26px">Stress test</div><p class="sm" style="margin-top:8px; min-height:118px">Pick Priya and switch on "Inflated payslip".</p><div class="card hl notice"><p class="tag">Notice</p><div class="h3" style="font-size:21px; margin-top:10px">APPROVE turns into ESCALATE, with the reason</div></div></div>
+      <div style="--i:2"><div class="dot">3</div><div class="h3" style="margin-top:26px">Decision record</div><p class="sm" style="margin-top:8px; min-height:118px">Open the seven-part trace and the evidence graph.</p><div class="card hl notice"><p class="tag">Notice</p><div class="h3" style="font-size:21px; margin-top:10px">Every driver links to a source document</div></div></div>
+      <div style="--i:3"><div class="dot">4</div><div class="h3" style="margin-top:26px">Outcome and blame</div><p class="sm" style="margin-top:8px; min-height:118px">Open a false approval that later defaulted.</p><div class="card hl notice"><p class="tag">Notice</p><div class="h3" style="font-size:21px; margin-top:10px">Blame lands on the forged-slip provider</div></div></div>
+      <div style="--i:4"><div class="dot">5</div><div class="h3" style="margin-top:26px">Learning</div><p class="sm" style="margin-top:8px; min-height:118px">Compare the static and learning arms over 18 months.</p><div class="card hl notice"><p class="tag">Notice</p><div class="h3" style="font-size:21px; margin-top:10px">Calibration holds after the hidden shifts</div></div></div>
+      <div style="--i:5"><div class="dot">6</div><div class="h3" style="margin-top:26px">Audit</div><p class="sm" style="margin-top:8px; min-height:118px">Run the tamper demo, then verify in the browser.</p><div class="card hl notice"><p class="tag">Notice</p><div class="h3" style="font-size:21px; margin-top:10px">One edited block breaks the chain</div></div></div>
+    </div>
+    <p class="rv links" data-d="9" style="margin-top:52px; font-size:23px; color:var(--muted)">Run it yourself: <a class="b" href="https://glass-box-cyan-two.vercel.app" target="_blank" rel="noopener">glass-box-cyan-two.vercel.app</a> &nbsp;·&nbsp; about 5 minutes, no sign-in</p>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 15 CHECKLIST 1 ========== -->
+<section class="slide" data-notes="All figures measured on the real system. No GPU, no fine-tuning, no vector database.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">AI track checklist · 1 of 2</p>
+    <h2 class="title rv" data-d="2">Models, data and training</h2>
+    <table class="tbl dense" style="margin-top:44px">
+      <thead><tr><th style="width:300px">Item</th><th>GlassBox</th></tr></thead>
+      <tbody>
+        <tr style="--i:0"><td>Models used</td><td>LightGBM (monotone, 1,200 depth-2 trees) + 5-model bootstrap ensemble · Platt calibrator · split-conformal sets (90%) · IsolationForest (200 trees) · TreeSHAP · logistic-regression confidence model · Beta-Bernoulli source trust</td></tr>
+        <tr style="--i:1"><td>Model / provider</td><td>Open source (LightGBM 4.7, scikit-learn 1.9), trained by us. Optional narrator: Anthropic Claude API (claude-opus-5-5, configurable), off in the live deploy</td></tr>
+        <tr style="--i:2"><td>Dataset(s)</td><td>Synthetic Indian retail lending world we generate: ~14.5k applications, ~100k provider records, 18 monthly cohorts, 7 sources / 16 providers, three hidden regime shifts. Train 6,120 · calibration 2,040. Target: 60+ DPD within 6 months (base rate 9.1%)</td></tr>
+        <tr style="--i:3"><td>Fine-tuning</td><td>None. No LLM is fine-tuned; the risk model is trained from scratch. Online learning updates source trust and the confidence model every month</td></tr>
+        <tr style="--i:4"><td>Training time</td><td><b class="b">7.7 s</b> wall clock for the full risk stack (model, calibration, ensemble, conformal, novelty) on an Apple M4 CPU</td></tr>
+        <tr style="--i:5"><td>Model quality</td><td>AUC 0.839 · Brier 0.065 · ECE 0.006 on the calibration window; AUC 0.841 on held-out live months</td></tr>
+        <tr style="--i:6"><td>GPU / memory</td><td><b class="b">No GPU.</b> CPU only on a Render free instance (512 MB RAM). The API process peaks at ~355 MB; the model file is 5.8 MB</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 16 CHECKLIST 2 ========== -->
+<section class="slide" data-notes="Tokens are zero by default because the narrator is a template. If the optional Claude rewrite is switched on, these are the estimated sizes.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">AI track checklist · 2 of 2</p>
+    <h2 class="title rv" data-d="2">Tokens, latency and pipeline</h2>
+    <table class="tbl" style="margin-top:44px">
+      <thead><tr><th>Scenario</th><th>Verdict</th><th>Tokens (default)</th><th>Tokens if LLM on*</th><th>Latency, local</th><th>Latency, live API</th></tr></thead>
+      <tbody>
+        <tr style="--i:0"><td>Clean approval (salaried)</td><td class="mono g" style="font-size:19px">APPROVE</td><td>0</td><td>~250 in · ~150 out</td><td>11 ms</td><td>0.48 s</td></tr>
+        <tr style="--i:1"><td>Inflated payslip</td><td class="mono a" style="font-size:19px">ESCALATE_TO_HUMAN</td><td>0</td><td>~550 in · ~350 out</td><td>18 ms</td><td>0.68 s</td></tr>
+        <tr style="--i:2"><td>Home loan (self-employed)</td><td class="mono g" style="font-size:19px">APPROVE</td><td>0</td><td>~250 in · ~150 out</td><td>11 ms</td><td>0.48 s</td></tr>
+      </tbody>
+    </table>
+    <p class="rv" data-d="6" style="margin-top:20px; font-size:16px; color:var(--hint); line-height:1.5">*Estimated from the measured prompt (system prompt 412 chars + template 516 to 1,660 chars) at ~4 characters per token. Local: median of 15 in-process calls on an Apple M4. Live: median of 5 calls to the Render free tier, network included; the first call after idle takes ~53 s.</p>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:28px; margin-top:38px">
+      <div class="card rv" data-d="7" style="padding:32px 36px"><div class="h3 b">Embeddings / vector DB</div><p class="body" style="color:var(--ink); margin-top:14px; font-size:22px">None, by design. Evidence is structured records linked in a typed evidence graph (networkx) and stored in a SQLite hash-chained ledger. There is no retrieval step.</p></div>
+      <div class="card rv" data-d="8" style="padding:32px 36px"><div class="h3 b">RAG / agent / multimodal</div><p class="body" style="color:var(--ink); margin-top:14px; font-size:22px">Not RAG and not an agent. A fixed multi-stage pipeline (ingest, resolve, score, explain, policy, self-audit, decide) plus a monthly learning loop. Text only; the optional LLM output must pass a four-point grounding guard.</p></div>
+    </div>
+  </div>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+<!-- ========== 17 CLOSING ========== -->
+<section class="slide" data-notes="Close on the line from the website. Thank the jury and point to the live link.">
+  <div class="in">
+    <p class="kicker rv" data-d="1">GlassBox · Anandita Thakur · SNH-AI-05</p>
+    <h2 class="rv" data-d="2" style="font-size:104px; font-weight:600; line-height:1.02; letter-spacing:-.035em; margin-top:110px; max-width:1180px">A decision that cannot show its evidence is a <em>guess.</em></h2>
+    <p class="lead rv" data-d="3" style="color:var(--muted); max-width:1050px; margin-top:40px">GlassBox shows the evidence, says when it is unsure, proves nothing was changed and learns from every outcome.</p>
+    <div class="rv links" data-d="4" style="display:grid; grid-template-columns:160px 1fr; row-gap:14px; margin-top:56px; font-size:26px">
+      <span class="label" style="align-self:center">Website</span><a class="b" href="https://glass-box-cyan-two.vercel.app" target="_blank" rel="noopener">glass-box-cyan-two.vercel.app</a>
+      <span class="label" style="align-self:center">API docs</span><a class="b" href="https://glassbox-api-48ca.onrender.com/docs" target="_blank" rel="noopener">glassbox-api-48ca.onrender.com/docs</a>
+      <span class="label" style="align-self:center">Source</span><a class="b" href="https://github.com/AnanditaThakut07/GlassBox" target="_blank" rel="noopener">github.com/AnanditaThakut07/GlassBox</a>
+    </div>
+  </div>
+  <div class="card rv" data-d="5" style="position:absolute; right:120px; top:200px; width:470px; padding:40px 44px; z-index:2">
+    <p class="tag">Ledger check</p>
+    <div class="verify" style="margin-top:22px; display:flex; justify-content:space-between"><span style="color:var(--muted)">Re-hashing 2,459 blocks</span><span class="vdone g">valid ✓</span></div>
+    <div class="vbar"><i></i></div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:34px 20px; margin-top:44px">
+      <div><div class="n b" style="font-size:66px; font-weight:600; letter-spacing:-.03em" data-count="96">96</div><p class="sm">tests</p></div>
+      <div><div class="n b" style="font-size:66px; font-weight:600; letter-spacing:-.03em" data-count="5">5</div><p class="sm">verdicts</p></div>
+      <div><div class="n b" style="font-size:66px; font-weight:600; letter-spacing:-.03em" data-count="7">7</div><p class="sm">trace stages</p></div>
+      <div><div class="n b" style="font-size:66px; font-weight:600; letter-spacing:-.03em" data-count="18">18</div><p class="sm">months replayed</p></div>
+    </div>
+  </div>
+  <p class="rv" data-d="6" style="position:absolute; right:120px; top:820px; width:470px; font-size:30px; font-weight:600; z-index:2">Thank you.</p>
+  <div class="foot"><span>GlassBox · SNH'26 · SNH-AI-05</span><span class="ctr"></span></div>
+</section>
+
+</div></div>
+
+<div class="controls" aria-label="Slide controls">
+  <button id="prev" aria-label="Previous slide">←</button><span id="count">1 / 17</span><button id="next" aria-label="Next slide">→</button>
+  <button id="nbtn" aria-label="Speaker notes" title="Speaker notes (N)">N</button><button id="fbtn" aria-label="Fullscreen" title="Fullscreen (F)">⤢</button>
+</div>
+<div id="hint">← → or space to move · F fullscreen · N notes</div>
+<div id="notes"><b>SPEAKER NOTES</b><span id="notesText"></span></div>
+
+<script>
+const ECE_STATIC = [0.0906,0.0759,0.0788,0.0942,0.0778,0.0713,0.0764,0.0807,0.1029,0.0995,0.079,0.083,0.0936,0.0896,0.1102,0.0626,0.0768,0.0879];
+const ECE_LEARN  = [0.0906,0.0759,0.0788,0.0942,0.0776,0.0714,0.0764,0.0701,0.0626,0.0189,0.0585,0.0497,0.0418,0.0298,0.0433,0.0365,0.0393,0.0334];
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---- cover ledger chain ---- */
+const BLOCKS = [
+  ['#2455', 'DT-APP008386', 'APPROVE', '9c41e07a52d3b6f18e2a4c90d7b3f5a1'],
+  ['#2456', 'DT-APP008226', 'CONDITIONAL', '1f7a8be3c02d94e6a5b1c7f08d3e2a64'],
+  ['#2457', 'DT-APP009114', 'ESCALATE', 'e83b5c1d97a0f246b8d3e1c5a7f90b2d'],
+  ['#2458', 'OUTCOME APP007731', 'FALSE_APPROVE', '5ad2f6e0b19c83a7d4e2f1b06c8a9e35'],
+  ['#2459', 'CHECKPOINT · Ed25519', 'SIGNED', '6e5f7592c32a94f145b40235f45bc5f6'],
+];
+const chainEl = document.getElementById('chain');
+chainEl.innerHTML = BLOCKS.map(([n, id, v, h], k) =>
+  `${k ? '<div class="lnk"></div>' : ''}<div class="blk"><div class="t"><span>BLOCK ${n}</span><span>${v} <span class="ok">✓</span></span></div><div class="id">${id}</div><div class="h">sha256 ${h}…</div></div>`).join('')
+  + '<div class="chain-state"><span id="chainMsg">verifying chain</span><span>prev_hash → hash</span></div>';
+let chainTimer = null;
+function runChain() {
+  clearInterval(chainTimer);
+  const bl = [...chainEl.querySelectorAll('.blk')], msg = document.getElementById('chainMsg');
+  let k = 0;
+  const reset = () => { bl.forEach(b => b.classList.remove('on', 'done')); msg.textContent = 'verifying chain'; msg.style.color = ''; k = 0; };
+  reset();
+  chainTimer = setInterval(() => {
+    if (k < bl.length) { bl.forEach(b => b.classList.remove('on')); bl[k].classList.add('on'); if (k) bl[k - 1].classList.add('done'); k++; }
+    else if (k === bl.length) { bl[k - 1].classList.remove('on'); bl[k - 1].classList.add('done'); msg.textContent = 'chain valid · 5 of 5 links match'; msg.style.color = 'var(--green)'; k++; }
+    else if (k > bl.length + 3) reset(); else k++;
+  }, 750);
+}
+
+/* ---- AI approach lanes ---- */
+let laneTimers = [];
+function runLanes(s) {
+  laneTimers.forEach(clearTimeout); laneTimers = [];
+  const st = [...s.querySelectorAll('#steps5 > div')], ck = [...s.querySelectorAll('#checks .chk')];
+  st.forEach(e => e.classList.remove('lit')); ck.forEach(e => e.classList.remove('on'));
+  st.forEach((e, i) => laneTimers.push(setTimeout(() => e.classList.add('lit'), 900 + i * 320)));
+  ck.forEach((e, i) => laneTimers.push(setTimeout(() => e.classList.add('on'), 2600 + i * 380)));
+}
+
+/* ---- trace + verdict flip ---- */
+const trick = document.getElementById('trick');
+function setTrick(on) {
+  trick.setAttribute('aria-pressed', String(on));
+  const bank = document.getElementById('exBank'), conf = document.getElementById('exConf'), v = document.getElementById('exVerdict'), note = document.getElementById('exNote');
+  bank.textContent = on ? '₹66,000 / mo' : '₹1,10,000 / mo';
+  bank.style.color = on ? 'var(--amber)' : '';
+  conf.textContent = on ? 'HIGH · income' : 'None';
+  conf.style.color = on ? 'var(--amber)' : 'var(--muted)';
+  v.textContent = on ? 'ESCALATE_TO_HUMAN' : 'APPROVE';
+  v.style.color = on ? 'var(--amber)' : 'var(--green)';
+  note.textContent = on
+    ? 'The slip and the bank disagree by 40%. Decided in 18 ms; the trace names the slip provider and asks for a bank-verified income proof.'
+    : 'Every source agrees. Decided in 11 ms on CPU and sealed in the ledger.';
+}
+trick.addEventListener('click', () => setTrick(trick.getAttribute('aria-pressed') !== 'true'));
+let traceTimers = [];
+function runTrace(s) {
+  traceTimers.forEach(clearTimeout); traceTimers = [];
+  const cs = [...s.querySelectorAll('#chev .c')];
+  cs.forEach(c => c.classList.remove('lit')); setTrick(false);
+  cs.forEach((c, i) => traceTimers.push(setTimeout(() => { cs.forEach(x => x.classList.remove('lit')); c.classList.add('lit'); }, 700 + i * 260)));
+  traceTimers.push(setTimeout(() => { cs.forEach(x => x.classList.remove('lit')); cs[5].classList.add('lit'); }, 700 + 7 * 260));
+  traceTimers.push(setTimeout(() => setTrick(true), 3300));
+}
+
+/* ---- chart ---- */
+let chart = null;
+function drawChart() {
+  if (!window.Chart) return;
+  if (chart) chart.destroy();
+  const cv = document.getElementById('ece');
+  Chart.defaults.font.family = "'JetBrains Mono', ui-monospace, monospace";
+  Chart.defaults.font.size = 15;
+  const shift = { id: 'shift', beforeDatasetsDraw(c) {
+    const { ctx, chartArea: a, scales: { x } } = c; ctx.save(); ctx.strokeStyle = 'rgba(194,112,95,.55)'; ctx.setLineDash([5, 6]); ctx.lineWidth = 1.5;
+    [4, 5, 8].forEach(i => { const px = x.getPixelForValue(i); ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke(); });
+    ctx.restore(); } };
+  chart = new Chart(cv.getContext('2d'), {
+    type: 'line',
+    data: { labels: ECE_STATIC.map((_, i) => String(i + 1)), datasets: [
+      { label: 'Static engine (frozen on day one)', data: ECE_STATIC, borderColor: '#7e8798', backgroundColor: '#7e8798', borderWidth: 2.5, pointRadius: 3.5, tension: .3 },
+      { label: 'GlassBox learning engine', data: ECE_LEARN, borderColor: '#b39a86', backgroundColor: 'rgba(179,154,134,.12)', borderWidth: 4, pointRadius: 4, tension: .3, fill: 'origin' },
+    ] },
+    options: { responsive: false, animation: reduce ? false : { duration: 1600, easing: 'easeOutCubic' },
+      plugins: { legend: { position: 'bottom', labels: { color: '#f2efea', boxWidth: 14, padding: 22, font: { size: 15 } } }, tooltip: { enabled: true } },
+      scales: {
+        x: { title: { display: true, text: 'live month', color: '#6f6a63' }, grid: { display: false }, border: { color: '#2e2b28' }, ticks: { color: '#a39c93' } },
+        y: { min: 0, max: 0.12, ticks: { stepSize: 0.03, color: '#a39c93', callback: v => v.toFixed(2) }, grid: { color: 'rgba(163,156,147,.12)' }, border: { display: false } } } },
+    plugins: [shift],
+  });
+}
+
+/* ---- count-ups ---- */
+function countUps(s) {
+  s.querySelectorAll('[data-count]').forEach(el => {
+    const t = parseFloat(el.dataset.count), dec = +(el.dataset.dec || 0), pre = el.dataset.pre || '', suf = el.dataset.suf || '';
+    const fmt = v => pre + v.toLocaleString('en-IN', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + suf;
+    if (reduce) { el.textContent = fmt(t); return; }
+    const t0 = performance.now() + 250, dur = 1100;
+    const step = now => { const p = Math.max(0, Math.min((now - t0) / dur, 1)), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(t * e); if (p < 1) requestAnimationFrame(step); };
+    el.textContent = fmt(0); requestAnimationFrame(step);
+  });
+}
+
+/* ---- deck ---- */
+class Deck {
+  constructor() {
+    this.slides = [...document.querySelectorAll('.slide')];
+    this.stage = document.getElementById('stage');
+    this.slides.forEach((s, k) => { s.querySelectorAll('.stagger > *').forEach((c, i) => { if (!c.style.getPropertyValue('--i')) c.style.setProperty('--i', i); });
+      s.querySelectorAll('.tbl tbody tr').forEach((r, i) => r.style.setProperty('--i', i));
+      const c = s.querySelector('.ctr'); if (c) c.textContent = String(k + 1).padStart(2, '0') + ' / ' + String(this.slides.length).padStart(2, '0'); });
+    this.scale(); addEventListener('resize', () => this.scale());
+    this.bind();
+    const m = /^#(\d+)$/.exec(location.hash);
+    this.i = -1; this.show(m ? +m[1] - 1 : 0);
+    const h = document.getElementById('hint'); h.classList.add('show'); setTimeout(() => h.classList.remove('show'), 3200);
+  }
+  scale() {
+    const f = Math.min(innerWidth / 1920, innerHeight / 1080);
+    this.stage.style.transform = `translate(${(innerWidth - 1920 * f) / 2}px, ${(innerHeight - 1080 * f) / 2}px) scale(${f})`;
+  }
+  show(k) {
+    k = Math.max(0, Math.min(k, this.slides.length - 1));
+    if (k === this.i) return;
+    this.i = k;
+    this.slides.forEach((s, j) => s.classList.toggle('visible', j === k));
+    const s = this.slides[k];
+    document.getElementById('count').textContent = `${k + 1} / ${this.slides.length}`;
+    document.getElementById('progress').style.width = `${(k + 1) / this.slides.length * 100}%`;
+    document.getElementById('notesText').textContent = s.dataset.notes || '';
+    history.replaceState(null, '', '#' + (k + 1));
+    countUps(s);
+    if (k === 0) runChain(); else clearInterval(chainTimer);
+    if (s.dataset.anim === 'lanes') runLanes(s);
+    if (s.dataset.anim === 'trace') runTrace(s);
+    if (s.querySelector('#ece')) setTimeout(drawChart, 350);
+  }
+  bind() {
+    addEventListener('keydown', e => {
+      if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); this.show(this.i + 1); }
+      else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); this.show(this.i - 1); }
+      else if (e.key === 'Home') this.show(0);
+      else if (e.key === 'End') this.show(this.slides.length - 1);
+      else if (e.key === 'n' || e.key === 'N') document.getElementById('notes').classList.toggle('show');
+      else if (e.key === 'f' || e.key === 'F') this.fs();
+    });
+    let last = 0;
+    addEventListener('wheel', e => { const now = Date.now(); if (now - last < 750 || Math.abs(e.deltaY) < 25) return; last = now; this.show(this.i + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
+    let sx = 0, sy = 0;
+    addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    addEventListener('touchend', e => { const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) this.show(this.i + (dx < 0 ? 1 : -1)); }, { passive: true });
+    document.getElementById('prev').onclick = () => this.show(this.i - 1);
+    document.getElementById('next').onclick = () => this.show(this.i + 1);
+    document.getElementById('nbtn').onclick = () => document.getElementById('notes').classList.toggle('show');
+    document.getElementById('fbtn').onclick = () => this.fs();
+  }
+  fs() { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {}); else document.exitFullscreen().catch(() => {}); }
+}
+window.deck = new Deck();
+</script>
+</body>
+</html>
