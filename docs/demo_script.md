@@ -1,35 +1,76 @@
-# Demo script (5 minutes)
+# Demo walkthrough
 
-A walkthrough for judges. Every screen is the live system; nothing is a mock-up.
+**Watch it:** [GlassBox: an AI that audits itself](https://www.loom.com/share/8ab38108eea04c638fd1ba00535dbf4f) (Loom, about 6 minutes)
+· **Slides:** [glass-box-cyan-two.vercel.app/deck](https://glass-box-cyan-two.vercel.app/deck/)
 
-**0:00 Overview: the claim.** "GlassBox decides loan applications from messy, multi-source evidence. Every decision
-carries a seven-part audit trail, sealed in a hash chain, and the engine learns from what happens afterwards." Point at the
-chain pill in the top bar (verified, N entries) and the replay tiles: after hidden regime shifts, calibration error falls
-from 0.083 to 0.025 and net value rises.
+Every screen below is the live system at [glass-box-cyan-two.vercel.app](https://glass-box-cyan-two.vercel.app).
+Nothing is a mock-up. The API runs on a free Render instance that sleeps when idle, so open the site a minute before
+you start; after that every page answers in under a second.
 
-**0:45 Build an applicant: conflicting evidence.** Decide → Build an applicant → tick **Inflated payslip** → Decide.
-- The verdict is **Escalate to human**, and the header shows the engine alone would have approved.
-- The explanation carries a ✓ *fact-checked* badge: every number in it was verified against the trace.
-- Tab 4 shows three providers disagreeing on income, which one won and why, and that the conflict is severe.
-- Tab 5 shows the policy rule that forced the referral.
+The console sidebar has a **Walkthrough** list with the same stops as this page, so you can follow along there.
 
-**1:45 Missing evidence that matters.** Overview → *Missing evidence that matters*. Tab 4: the missing document is
-marked **could change the verdict**, with the range of verdicts it produces and the exact request to send.
+---
 
-**2:15 What-if.** On any decision, scroll to *What if…?*: waive the binding rule or lower the bureau score and run it.
-The verdict and confidence change, and the page notes that nothing was written to the ledger.
+## 1. The claim (landing page)
 
-**2:45 Outcome and error attribution.** Overview → *Caught out by a lying source*. Tab 7: the loan went bad, and
-counterfactual replay splits the blame: a bank-data gateway misreported income, the payslip was missing, the income conflict
-was resolved the wrong way. The source audit below feeds the provider's learned trust. In the evidence graph, red edges run
-from the blamed nodes to the outcome.
+Open the site. The window in the hero is a real decision from the engine, drawn from its seven evidence sources:
+credit bureau, bank statement, payslip, employer check, KYC, property valuation and the application form.
 
-**3:30 Learning.** Learning page: dashed lines mark the hidden regime shifts. Show calibration error falling for
-GlassBox but not the static engine, learned trust in `valuer_east` and `salary_slip_upload` tracking their hidden true
-reliability down, and the policy recommendations that wait for human approval.
+> "GlassBox decides loan applications from evidence that disagrees. Every decision carries a seven-part audit trail,
+> sealed in a hash chain, and the engine learns from the loans it gets wrong."
 
-**4:15 Tamper evidence.** Audit trail → **Tamper with a copy**: one past verdict is flipped in an in-memory copy and
-verification fails at that exact entry, while the real ledger still verifies.
+**Notice:** the data comes from the live API, and missing documents are marked as gaps instead of being guessed.
 
-**4:45 Close.** "Evidence, reasoning, uncertainty, conflicts, policy, decision, outcome: every decision, machine-readable,
-tamper-evident, and it gets better from its own mistakes." Mention the API at `/docs`.
+## 2. Catching a lie (stress test)
+
+Scroll to the stress test, or open **Console → Stress test**. Pick **Priya** (salaried, personal loan).
+
+1. With no tricks on, the verdict is **APPROVE**.
+2. Switch on **Inflated payslip**: the payslip says ₹1,10,000 a month, the bank credits show ₹66,000.
+3. Add **Undisclosed EMI**: a loan left off the form.
+
+**Notice:** the verdict changes to **ESCALATE_TO_HUMAN** and names the reason: sources disagree on income, and on the
+cautious reading the loan fails the credit policy. The run is a dry run, so nothing is written to the ledger.
+
+## 3. The decision record
+
+Open **Console → Decisions** and pick a referred case (Walkthrough: *Conflicting sources, referred*).
+
+- **Risk:** monotone LightGBM, calibrated, with a conformal range and the drivers that moved it.
+- **What it checked about itself:** evidence, conflicts, missing evidence, the credit policy (bank rules kept in a
+  separate YAML file) and the self-audit gate.
+- **Evidence graph:** every driver links back to the document and provider it came from.
+- **Explanation:** plain English, checked against the trace; every number in it appears in the record.
+
+**Notice:** the engine says when it is not sure, and which missing document could change the verdict.
+
+## 4. Outcome and blame
+
+Walkthrough: *Default traced to a faulty source*, a loan that was approved and later went bad.
+
+**Notice:** counterfactual replay re-runs the decision with one ingredient fixed at a time and splits the blame,
+here onto the provider that reported the wrong income. That provider's learned trust drops.
+
+## 5. Learning over 18 months
+
+Open **Console → Learning** (Walkthrough: *18-month learning replay*). Dashed lines mark three hidden regime shifts the
+engine is never told about: valuer inflation (month 5), a forged-payslip ring (month 6) and a gig-income shock (month 9).
+
+**Notice:** the static engine's calibration error stays high while the learning engine's falls: ECE 0.080 → 0.034
+over 18 months, and 0.083 → 0.022 after the shifts. Learned trust in the bad sources tracks their hidden true
+reliability down. Full numbers: [results.md](results.md).
+
+## 6. Proving nothing was edited
+
+Open **Console → Audit ledger** (Walkthrough: *Tamper-evidence check*) and verify the chain. Your browser re-hashes
+every entry and checks the Ed25519-signed checkpoint itself, without trusting the server. Then, on the landing page,
+press **Flip a past decision**.
+
+**Notice:** changing one old decision breaks every hash after it, while the real ledger stays valid.
+
+---
+
+## The close
+
+> "A decision that cannot show its evidence is a guess. GlassBox shows the evidence, says when it is unsure,
+> proves nothing was changed and learns from every outcome."

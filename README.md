@@ -9,6 +9,8 @@ sealed in a tamper-evident hash chain, and the engine learns from the loans it g
 
 [![Live website](https://img.shields.io/badge/live-glass--box--cyan--two.vercel.app-a08672?style=for-the-badge)](https://glass-box-cyan-two.vercel.app)
 [![API docs](https://img.shields.io/badge/API-OpenAPI%20docs-1c1c1c?style=for-the-badge)](https://glassbox-api-48ca.onrender.com/docs)
+[![Demo video](https://img.shields.io/badge/demo%20video-6%20min-a08672?style=for-the-badge&logo=loom&logoColor=white)](https://www.loom.com/share/8ab38108eea04c638fd1ba00535dbf4f)
+[![Slides](https://img.shields.io/badge/slides-17%20slides-1c1c1c?style=for-the-badge)](https://glass-box-cyan-two.vercel.app/deck/)
 
 [![CI](https://github.com/AnanditaThakut07/GlassBox/actions/workflows/ci.yml/badge.svg)](https://github.com/AnanditaThakut07/GlassBox/actions/workflows/ci.yml)
 ![Python 3.11](https://img.shields.io/badge/python-3.11-3776ab)
@@ -17,9 +19,12 @@ sealed in a tamper-evident hash chain, and the engine learns from the loans it g
 ![Tests](https://img.shields.io/badge/tests-96%20passing-5fd47a)
 ![Data](https://img.shields.io/badge/data-100%25%20synthetic-8f8f8f)
 
-**SNH'26 · SNH-AI-05 · TrustChain AI: Self-Auditing AI Decision Engine**
+**SNH'26 · AI track · SNH-AI-05 TrustChain AI: Self-Auditing AI Decision Engine**<br/>
+Built by Anandita Thakur
 
 [Live demo](https://glass-box-cyan-two.vercel.app) ·
+[Demo video](https://www.loom.com/share/8ab38108eea04c638fd1ba00535dbf4f) ·
+[Slides](https://glass-box-cyan-two.vercel.app/deck/) ·
 [Console](https://glass-box-cyan-two.vercel.app/console.html) ·
 [API](https://glassbox-api-48ca.onrender.com/docs) ·
 [Results](docs/results.md) ·
@@ -37,8 +42,22 @@ sealed in a tamper-evident hash chain, and the engine learns from the loans it g
 
 ---
 
+## Demo video and slides
+
+<a href="https://www.loom.com/share/8ab38108eea04c638fd1ba00535dbf4f"><img src="docs/img/demo-video.jpg" alt="Watch the GlassBox demo video on Loom" width="100%"/></a>
+
+| | |
+|---|---|
+| **Demo video** | [GlassBox: an AI that audits itself](https://www.loom.com/share/8ab38108eea04c638fd1ba00535dbf4f) on Loom, a 6-minute walkthrough of the live system |
+| **Slides** | [glass-box-cyan-two.vercel.app/deck/](https://glass-box-cyan-two.vercel.app/deck/): 17 HTML slides in the SNH format. Use the arrow keys, **F** for fullscreen, **N** for speaker notes |
+| **PowerPoint** | [docs/GlassBox_SNH26_SNH-AI-05.pptx](docs/GlassBox_SNH26_SNH-AI-05.pptx): the same deck as an editable file |
+| **Walkthrough** | [docs/demo_script.md](docs/demo_script.md): the demo, step by step, with what to notice on each screen |
+
+---
+
 ## Contents
 
+- [Demo video and slides](#demo-video-and-slides)
 - [The problem](#the-problem)
 - [What GlassBox does](#what-glassbox-does)
 - [Every requirement, and where it lives](#every-requirement-and-where-it-lives)
@@ -226,7 +245,7 @@ and trust that follows the sources that went bad. Full results: [docs/results.md
 
 ## The website
 
-A landing page, then a console with its pages in a left sidebar.
+A landing page, then a console with its pages in a left sidebar. The pitch deck lives on the same site at [/deck](https://glass-box-cyan-two.vercel.app/deck/).
 
 | | |
 |---|---|
@@ -344,11 +363,12 @@ GlassBox/
 │   └── web/                  the website (static, no build step)
 │       ├── index.html        landing page
 │       ├── console.html      console with left-sidebar navigation
+│       ├── deck/             the SNH'26 pitch deck as HTML slides (served at /deck)
 │       ├── static/           app and landing scripts, charts, ledger field, in-browser verifier
 │       └── assets/           design system: layout, motion, moments, diagrams
 ├── tests/                    96 pytest tests, one file per module
 ├── scripts/                  verify_ledger.py (standalone verifier), deploy helper
-├── docs/                     results, architecture, trace schema, design notes, demo script, deploy guide
+├── docs/                     results, architecture, trace schema, design notes, demo walkthrough, slides (.pptx), deploy guide
 ├── .github/workflows/ci.yml  tests on every push
 ├── Dockerfile · render.yaml  API deployment (Render)
 ├── vercel.json               website deployment (Vercel)
